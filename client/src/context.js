@@ -1,5 +1,6 @@
 import { createContext, createElement, useContext, useEffect, useState } from 'react';
 import { api } from './api.js';
+import { report } from './problems.js';
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -35,7 +36,7 @@ export function useHistory(path, active) {
   const { data } = useApp();
   const [items, setItems] = useState([]);
   useEffect(() => {
-    if (active) api('GET', path).then(setItems, () => {});
+    if (active) api('GET', path).then(setItems, (error) => report(error, 'load'));
   }, [path, active, data]);
   return items;
 }

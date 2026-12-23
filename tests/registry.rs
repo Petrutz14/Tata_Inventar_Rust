@@ -47,7 +47,7 @@ fn memory() -> Connection {
 /// The rule that stopped it.
 fn rule<T>(result: Result<T>) -> String {
     match result {
-        Err(Error::Rule(code)) => code,
+        Err(e @ (Error::Rule(_) | Error::Explained(..) | Error::Row(..))) => e.code().to_string(),
         Err(other) => panic!("not a rule: {other}"),
         Ok(_) => panic!("nothing stopped it"),
     }
@@ -664,4 +664,72 @@ fn a_redirect_from_the_script_is_followed_to_its_reply() {
     assert_eq!(seen[1], ("GET".into(), "/reply".into(), String::new()));
     // Nothing listens here any more.
     assert_eq!(registru::sheet::post(&url, "rows"), json!({ "ok": false, "error": "unreachable" }));
+}
+
+/// What must be untouched when a save is refused: photos, their history and pictures, and the next code.
+fn state(db: &Connection) -> String {
+    let one = |query: &str| db.query_row(query, [], |row| row.get::<_, String>(0)).unwrap();
+    [
+        data(db)["photos"].to_string(),
+        one("SELECT count(*) || '' FROM photo_events"),
+        one("SELECT count(*) || '' FROM thumbnails"),
+        one("SELECT group_concat(key || '=' || value) FROM settings"),
+    ]
+    .join("\n")
+}
+
+fn folders_in(dir: &Path) -> usize {
+    fs::read_dir(dir).map_or(0, |d| d.count())
+}
+
+#[test]
+fn several_new_photos_are_saved_all_or_none() {
+    let (db, dir) = (memory(), Temp::new());
+    let root = dir.0.join("archive");
+    let three = |last: &str| ["One", "Two", last].map(|title| input(json!({ "title": title, "year": 2026 })));
+    let before = state(&db);
+
+    // Refused by a rule on the third.
+    let refused = folders::create_photos(&db, &three(""), &root);
+    assert!(matches!(&refused, Err(Error::Row(2, _))));
+    assert_eq!(rule(refused), "title_required");
+    assert_eq!(state(&db), before);
+    assert!(!root.exists(), "no folder is left behind");
+
+    // The database itself failing on the third.
+    db.execute_batch("CREATE TRIGGER stop BEFORE INSERT ON photos WHEN NEW.title = 'Three' BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        .unwrap();
+    assert!(folders::create_photos(&db, &three("Three"), &root).is_err());
+    assert_eq!(state(&db), before);
+    assert!(!root.exists());
+
+    db.execute_batch("DROP TRIGGER stop").unwrap();
+    assert_eq!(folders::create_photos(&db, &three("Three"), &root).unwrap().len(), 3);
+    assert_eq!(folders_in(&root), 3);
+}
+
+#[test]
+fn a_photo_whose_folder_cannot_be_made_is_not_saved() {
+    let (db, dir) = (memory(), Temp::new());
+    let blocked = dir.0.join("a-file");
+    fs::write(&blocked, "not a folder").unwrap();
+    let before = state(&db);
+    let refused = folders::create_photos(&db, &[input(json!({ "title": "Pod", "year": 2026 }))], &blocked);
+    assert_eq!(rule(refused), "folder_unavailable");
+    assert_eq!(state(&db), before);
+}
+
+#[test]
+fn several_changes_are_saved_all_or_none() {
+    let db = memory();
+    let ids = ["One", "Two"].map(|title| id_of(&r::create_photo(&db, &input(json!({ "title": title, "year": 2026 }))).unwrap()));
+    let before = state(&db);
+    let changes = |second: &str| [input(json!({ "id": ids[0], "title": "Changed" })), input(json!({ "id": ids[1], "title": second }))];
+
+    let refused = r::update_photos(&db, &changes(""));
+    assert!(matches!(&refused, Err(Error::Row(1, _))));
+    assert_eq!(state(&db), before);
+
+    r::update_photos(&db, &changes("Also changed")).unwrap();
+    assert_ne!(state(&db), before);
 }

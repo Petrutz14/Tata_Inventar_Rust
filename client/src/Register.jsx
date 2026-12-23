@@ -1,3 +1,5 @@
+import { download } from './api.js';
+import { report } from './problems.js';
 import { useState } from 'react';
 import { useApp } from './context.js';
 import PrintRow from './PrintRow.jsx';
@@ -57,7 +59,7 @@ export default function Register() {
           </select>
         </label>
         <span className="spacer" />
-        <a className="button" href={`/api/export.csv?lang=${lang}`}>{t('exportCsv')}</a>
+        <button type="button" onClick={() => download(`/export.csv?lang=${lang}`, 'registry.csv').catch((error) => report(error, 'export'))}>{t('exportCsv')}</button>
       </div>
       <p className="muted">{t('count')}: {rows.length}</p>
       {rows.length === 0 ? (

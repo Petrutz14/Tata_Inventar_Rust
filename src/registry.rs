@@ -235,9 +235,13 @@ pub fn photo_history(db: &Connection, id: i64) -> Result<Value> {
 }
 
 pub fn create_photo(db: &Connection, input: &Input) -> Result<Row> {
-    let thumbnail = input.get("thumbnail");
-    let picture = if truthy(thumbnail) { Some(jpeg(thumbnail)?) } else { None };
-    transaction(db, || {
+    transaction(db, || add_photo(db, input))
+}
+
+/// For use inside a transaction.
+pub fn add_photo(db: &Connection, input: &Input) -> Result<Row> {
+        let thumbnail = input.get("thumbnail");
+        let picture = if truthy(thumbnail) { Some(jpeg(thumbnail)?) } else { None };
         let settings = settings(db)?;
         let fields = photo_fields(input, &settings["ap_limit"])?;
         let code = integer(input::number(settings.get("next_code"))).unwrap_or(1);
@@ -251,11 +255,27 @@ pub fn create_photo(db: &Connection, input: &Input) -> Result<Row> {
             store_thumbnail(db, id, picture)?;
         }
         photo(db, id)
-    })
 }
 
 pub fn update_photo(db: &Connection, id: i64, input: &Input) -> Result<Row> {
+    transaction(db, || change_photo(db, id, input))
+}
+
+/// Several photos at once: all the changes or, if one is refused, none.
+pub fn update_photos(db: &Connection, inputs: &[Input]) -> Result<Vec<Value>> {
     transaction(db, || {
+        inputs
+            .iter()
+            .enumerate()
+            .map(|(row, input)| {
+                let id = integer(input::number(input.get("id"))).unwrap_or(-1);
+                change_photo(db, id, input).map(Value::Object).map_err(|e| Error::Row(row, Box::new(e)))
+            })
+            .collect()
+    })
+}
+
+fn change_photo(db: &Connection, id: i64, input: &Input) -> Result<Row> {
         let old = photo(db, id)?;
         let mut merged = old.clone();
         merged.extend(input.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -286,7 +306,6 @@ pub fn update_photo(db: &Connection, id: i64, input: &Input) -> Result<Row> {
             add_photo_event(db, id, "edited", &changes)?;
         }
         photo(db, id)
-    })
 }
 
 const MAX_THUMBNAIL: usize = 500_000;
@@ -659,10 +678,22 @@ pub fn backup(db: &Connection, fallback: &Path, or_fallback: bool) -> Result<Pat
     let dir = absolute(if present { Path::new(&chosen) } else { fallback })?;
     fs::create_dir_all(&dir)?;
     let file = dir.join(format!("registry-{}.db", Local::now().format("%Y%m%d-%H%M%S-%3f")));
-    vacuum_into(db, &file)?;
-    let names = backup_names(&dir)?;
-    for old in &names[..names.len().saturating_sub(KEEP_BACKUPS)] {
-        fs::remove_file(dir.join(old))?;
+    // Written under another name first, so a half-written file is never taken for a copy.
+    let part = file.with_extension("db.part");
+    if let Err(e) = vacuum_into(db, &part).and_then(|()| Ok(fs::rename(&part, &file)?)) {
+        let _ = fs::remove_file(&part);
+        return Err(Error::Explained("backup_failed".into(), format!("{}: {e}", file.display())));
+    }
+    // The copy is made; failing to clear old ones must not report it as failed.
+    match backup_names(&dir) {
+        Ok(names) => {
+            for old in &names[..names.len().saturating_sub(KEEP_BACKUPS)] {
+                if let Err(e) = fs::remove_file(dir.join(old)) {
+                    crate::app::log(&format!("Old backup not removed: {old}: {e}"));
+                }
+            }
+        }
+        Err(e) => crate::app::log(&format!("Old backups not cleared: {e}")),
     }
     Ok(file)
 }
@@ -718,7 +749,11 @@ pub fn list_backups(db: &Connection, local: &Path) -> Result<Vec<Value>> {
 
 pub fn backup_status(db: &Connection, local: &Path) -> Result<Value> {
     let (folder, present) = chosen_folder(db)?;
-    let list = list_backups(db, local)?;
+    // A backup folder that cannot be read (a failing stick) must not stop the whole register from opening.
+    let list = list_backups(db, local).unwrap_or_else(|e| {
+        crate::app::log(&format!("Backups not listed: {e}"));
+        Vec::new()
+    });
     let same_disk = || local.exists() && !is_synced(&folder) && disk(Path::new(&folder)) == disk(local);
     Ok(json!({
         "last": list.first().map(|b| b["at"].clone()),
@@ -766,8 +801,12 @@ pub fn restore(db: &Connection, local: &Path, input: &Input) -> Result<Value> {
         let copied = db.execute_batch("PRAGMA foreign_keys = OFF").map_err(Error::from).and_then(|()| {
             transaction(db, || copy_tables(db, &before))
         });
-        db.execute_batch("PRAGMA foreign_keys = ON")?;
-        db.execute_batch("DETACH DATABASE restored")?;
+        // Once the copy is in, tidying up must not report the restore as failed.
+        for tidy in ["PRAGMA foreign_keys = ON", "DETACH DATABASE restored"] {
+            if let Err(e) = db.execute_batch(tidy) {
+                crate::app::log(&format!("After restore, {tidy}: {e}"));
+            }
+        }
         copied?;
         Ok(json!({ "safety": safety.to_string_lossy() }))
     })();

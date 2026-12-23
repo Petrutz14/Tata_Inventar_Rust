@@ -222,13 +222,17 @@ function PhotoForm({ photo, onSaved }) {
     setForm({ ...form, taken_date, year: taken_date ? Number(taken_date.slice(0, 4)) : form.year });
   };
 
+  const saving = useRef(false); // a double click must not make two photos
   const save = async (event) => {
     event.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
     const { archived, ...fields } = form;
     const result = await run(
       () => (photo ? api('PUT', `/photos/${photo.id}`, fields) : api('POST', '/photos', fields)),
       'saved',
     );
+    saving.current = false;
     if (result) onSaved(result.id);
   };
   const toggleArchived = () => run(() => api('PUT', `/photos/${photo.id}`, { archived: !photo.archived }), 'saved');

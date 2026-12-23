@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { formatDate, useApp } from './context.js';
+import { report } from './problems.js';
 
 export default function Backups() {
   const { data, run, ask, leave, resetPage, t, lang } = useApp();
   const [list, setList] = useState([]);
   const [chosen, setChosen] = useState('');
   useEffect(() => {
-    api('GET', '/backups').then(setList, () => {});
+    api('GET', '/backups').then(setList, (error) => report(error, 'load'));
   }, [data]);
 
   const id = (b) => `${b.source}/${b.name}`;

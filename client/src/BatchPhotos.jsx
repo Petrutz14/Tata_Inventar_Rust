@@ -109,6 +109,16 @@ function Table({ rows, setRows, isNew }) {
   );
 }
 
+/** Saves several photos in one request. A refusal says which photo stopped it. */
+async function saveTogether(method, photos, titles) {
+  try {
+    await api(method, '/photos/batch', { photos });
+  } catch (error) {
+    error.item = titles[error.row];
+    throw error;
+  }
+}
+
 /** Review step for new pictures: nothing is saved, and no code is used, until the button is pressed. */
 export function AddBatch({ rows, setRows, skipped, reading, onDone }) {
   const { run, ask, t } = useApp();
@@ -119,15 +129,8 @@ export function AddBatch({ rows, setRows, skipped, reading, onDone }) {
     event.preventDefault();
     if (!(await ask({ message: t('confirmBatch', { n: rows.length }), confirmLabel: t('create') }))) return;
     setBusy(true);
-    let left = rows;
-    const ok = await run(async () => {
-      for (const row of rows) {
-        const { key, picture, ...fields } = row;
-        await api('POST', '/photos', fields);
-        left = left.filter((r) => r.key !== key); // saved rows leave the list, so a retry cannot duplicate them
-        setRows(left);
-      }
-    }, 'saved');
+    const photos = rows.map(({ key, picture, ...fields }) => fields);
+    const ok = await run(() => saveTogether('POST', photos, rows.map((r) => r.title)), 'saved');
     setBusy(false);
     if (ok) onDone();
   };
@@ -166,10 +169,10 @@ export function EditBatch({ photos, lockedIds, onDone }) {
 
   const saveAll = (body) =>
     run(async () => {
-      for (const row of rows) {
-        const fields = body(row);
-        if (Object.keys(fields).length) await api('PUT', `/photos/${row.key}`, fields);
-      }
+      const changes = rows.map((row) => ({ row, fields: body(row) })).filter(({ fields }) => Object.keys(fields).length);
+      if (!changes.length) return;
+      const photos = changes.map(({ row, fields }) => ({ id: row.key, ...fields }));
+      await saveTogether('PUT', photos, changes.map(({ row }) => row.title));
     }, 'saved');
   const edits = (row) => Object.fromEntries(changed(row).map((k) => [k, row[k]]));
   const save = async (event) => {

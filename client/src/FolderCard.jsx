@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { useApp } from './context.js';
+import { report } from './problems.js';
 
 /** The photo's folder on disk: where it is and what is in its four parts. */
 export default function FolderCard({ photo }) {
@@ -10,7 +11,7 @@ export default function FolderCard({ photo }) {
   // Files are put there outside the app, so look again when the window is back in front.
   useEffect(() => {
     let current = true;
-    const load = () => api('GET', `/photos/${photo.id}/folder`).then((found) => current && setInfo(found), () => {});
+    const load = () => api('GET', `/photos/${photo.id}/folder`).then((found) => current && setInfo(found), (error) => current && report(error, 'load'));
     load();
     window.addEventListener('focus', load);
     return () => {

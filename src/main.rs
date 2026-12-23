@@ -53,6 +53,7 @@ fn start() -> Result<()> {
     let data = std::path::absolute(data)?;
     std::fs::create_dir_all(&data)?;
     app::log_to(data.join("server.log"));
+    std::panic::set_hook(Box::new(|info| log(&format!("Crash: {info}"))));
 
     let port: u16 = var("PORT").and_then(|p| p.parse().ok()).filter(|p| *p != 0).unwrap_or(4321);
     let host = var("HOST").unwrap_or_else(|| "127.0.0.1".into());
@@ -75,13 +76,15 @@ fn start() -> Result<()> {
         let (database, backups) = (database.clone(), backups.clone());
         move || {
             let db = database.lock().unwrap_or_else(|e| e.into_inner());
-            if let Err(e) = registry::backup(&db, &backups, true) {
-                log(&format!("Backup failed / Copia de siguranță a eșuat: {e}"));
-            }
+            registry::backup(&db, &backups, true).err().map(|e| {
+                let message = format!("Backup failed / Copia de siguranță a eșuat: {e}");
+                log(&message);
+                message
+            })
         }
     };
     // A copy at start and at close, so there is one even if nobody presses the button.
-    auto_backup();
+    *app::problem() = auto_backup();
 
     let app = Arc::new(App {
         sheet: Sheet::new(database.clone()),
@@ -89,7 +92,10 @@ fn start() -> Result<()> {
         backup_dir: backups,
         photos_dir: data.join("photos"),
         on_quit: Some(Box::new(move || {
-            auto_backup();
+            // There is no screen left to show it on.
+            if let Some(message) = auto_backup() {
+                show_failure(&message);
+            }
             // Gives the answer to the Close button time to leave.
             std::thread::sleep(std::time::Duration::from_millis(300));
             std::process::exit(0);

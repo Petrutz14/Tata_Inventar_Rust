@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { sheetScript } from './sheet-script.js';
 import { api } from './api.js';
 import { formatDate, useApp, useDirty } from './context.js';
+import { report } from './problems.js';
 
 const FIELDS = ['sheet_url', 'sheet_auto', 'verify_url'];
 
@@ -19,7 +20,7 @@ export default function SheetCard() {
   // Automatic sending finishes a moment after a change, so ask again shortly.
   useEffect(() => {
     setStatus(data.sheet);
-    const timer = setTimeout(() => api('GET', '/sheet').then(setStatus, () => {}), 4000);
+    const timer = setTimeout(() => api('GET', '/sheet').then(setStatus, (error) => report(error, 'load')), 4000);
     return () => clearTimeout(timer);
   }, [data]);
 
@@ -35,7 +36,14 @@ export default function SheetCard() {
     await run(() => api('POST', '/sheet/send'), 'sheetSent');
     setBusy(false);
   };
-  const copy = () => navigator.clipboard.writeText(script).then(() => setCopied(true), () => {});
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(script);
+      setCopied(true);
+    } catch (error) {
+      report(Object.assign(error, { code: 'copy_failed' }), 'notSaved');
+    }
+  };
 
   return (
     <form className="card grid" onSubmit={save}>

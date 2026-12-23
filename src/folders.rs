@@ -1,14 +1,15 @@
 //! The folder of each photo on disk. The app makes folders and lists them; it never changes or deletes files.
 
 use std::fs;
-use std::path::{Path, absolute};
+use std::path::{Path, PathBuf, absolute};
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::db::Row;
+use crate::db::{Row, transaction};
 use crate::error::fail;
-use crate::registry::{add_photo_event, photo, setting};
+use crate::input::Input;
+use crate::registry::{add_photo, add_photo_event, photo, setting};
 use crate::{Error, Result};
 
 pub const SUBFOLDERS: [&str; 4] = ["RAW", "MASTER", "PRINT", "WEB"];
@@ -21,8 +22,45 @@ fn is_folder(path: &str) -> bool {
     Path::new(path).has_root() && Path::new(path).is_dir()
 }
 
+/// Takes away the folders a failed save made. Only empty ones go, so no file can be lost.
+fn remove_made(mut made: Vec<PathBuf>) {
+    made.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+    for path in made {
+        let _ = fs::remove_dir(path);
+    }
+}
+
 /// Makes the folder and its four parts. A folder the photo already has is kept and only completed.
 pub fn create(db: &Connection, id: i64, default_root: &Path) -> Result<Row> {
+    let mut made = Vec::new();
+    let result = transaction(db, || make(db, id, default_root, &mut made));
+    if result.is_err() {
+        remove_made(made);
+    }
+    result
+}
+
+/// New photos with their folders: all of them or, if anything fails, none.
+pub fn create_photos(db: &Connection, inputs: &[Input], default_root: &Path) -> Result<Vec<Row>> {
+    let mut made = Vec::new();
+    let result = transaction(db, || {
+        inputs
+            .iter()
+            .enumerate()
+            .map(|(row, input)| {
+                add_photo(db, input)
+                    .and_then(|photo| make(db, photo["id"].as_i64().unwrap_or(-1), default_root, &mut made))
+                    .map_err(|e| Error::Row(row, Box::new(e)))
+            })
+            .collect()
+    });
+    if result.is_err() {
+        remove_made(made);
+    }
+    result
+}
+
+fn make(db: &Connection, id: i64, default_root: &Path, made: &mut Vec<PathBuf>) -> Result<Row> {
     let found = photo(db, id)?;
     let own = folder_of(&found);
     let chosen = setting(db, "archive_dir")?;
@@ -42,7 +80,9 @@ pub fn create(db: &Connection, id: i64, default_root: &Path) -> Result<Row> {
         return fail("folder_unavailable");
     }
     for sub in SUBFOLDERS {
-        fs::create_dir_all(Path::new(&path).join(sub)).map_err(|_| Error::Rule("folder_unavailable".into()))?;
+        let part = Path::new(&path).join(sub);
+        made.extend(part.ancestors().take_while(|p| !p.as_os_str().is_empty() && !p.exists()).map(Path::to_path_buf));
+        fs::create_dir_all(&part).map_err(|e| Error::Explained("folder_unavailable".into(), format!("{}: {e}", part.display())))?;
     }
     if own.is_empty() {
         db.execute("UPDATE photos SET folder = ?1 WHERE id = ?2", params![path, id])?;

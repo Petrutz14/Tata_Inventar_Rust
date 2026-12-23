@@ -7,6 +7,8 @@ import Photos from './Photos.jsx';
 import Register from './Register.jsx';
 import Settings from './Settings.jsx';
 import Icon from './Icon.jsx';
+import { Problem } from './Problem.jsx';
+import { onProblem, report, setVersion } from './problems.js';
 import Tour, { STEPS } from './Tour.jsx';
 import { useReminders } from './reminders.js';
 
@@ -25,7 +27,8 @@ export default function App() {
   const [focus, setFocus] = useState(null); // photo to show when the Photos page opens
   const [closed, setClosed] = useState(false);
   const [tour, setTour] = useState(() => (localStorage.getItem('tourDone') ? null : 0));
-  const [message, setMessage] = useState(null);
+  const [message, setMessage] = useState(null); // what went well
+  const [problem, setProblem] = useState(null); // what did not; it stays until closed
   const [dialog, setDialog] = useState(null);
   const [pageVersion, setPageVersion] = useState(0);
   const dirty = useRef(new Set()).current; // forms with unsaved changes
@@ -34,31 +37,53 @@ export default function App() {
   const reminders = useReminders();
   const reload = useCallback(async () => setData(await api('GET', '/data')), []);
 
-  /** Runs a change, refreshes the data and shows the outcome. Returns false if it was refused. */
+  // A list that fails to load must not hide the message about a save.
+  useEffect(
+    () => onProblem((next) => setProblem((old) => (next.outcome === 'load' && old && old.outcome !== 'load' ? old : next))),
+    [],
+  );
+
+  const load = useCallback(() => {
+    setProblem(null);
+    return reload().catch((error) => report(Object.assign(error, { mainLoad: true }), 'load'));
+  }, [reload]);
+
+  /** Runs a change, refreshes the data and shows the outcome. Returns false if it was not done. */
   const run = useCallback(
     async (action, success) => {
       setMessage(null);
+      setProblem(null);
+      let result;
       try {
-        const result = await action();
-        await reload();
-        if (success) setMessage({ ok: true, key: success, result });
-        return result ?? true;
+        result = await action();
       } catch (error) {
-        setMessage({ ok: false, key: error.message });
-        await reload().catch(() => {}); // part of a batch may have been saved
+        report(error, error.unknown ? 'unknown' : 'notSaved');
+        await reload().catch(() => {}); // the error above already says what happened
         return false;
       }
+      // Saved. A screen that cannot be refreshed is a different matter.
+      try {
+        await reload();
+        if (success) setMessage({ ok: true, key: success, result });
+      } catch (error) {
+        report(error, 'savedNotShown');
+      }
+      return result ?? true;
     },
     [reload],
   );
 
   useEffect(() => {
-    run(async () => {});
-  }, [run]);
+    load();
+  }, [load]);
 
-  // A success message goes away by itself; an error stays until it has been read and clicked.
   useEffect(() => {
-    if (!message?.ok) return;
+    if (data) setVersion(data.version);
+  }, [data]);
+
+  // A success message goes away by itself.
+  useEffect(() => {
+    if (!message) return;
     const timer = setTimeout(() => setMessage(null), 4000);
     return () => clearTimeout(timer);
   }, [message]);
@@ -115,7 +140,7 @@ export default function App() {
       await api('POST', '/quit');
       setClosed(true);
     } catch (error) {
-      setMessage({ ok: false, key: error.message });
+      report(error, error.unknown ? 'unknown' : 'notSaved');
     }
   };
   const showStep = (step) => {
@@ -153,9 +178,6 @@ export default function App() {
     };
   }, []);
   const resetPage = () => setPageVersion((v) => v + 1);
-
-  const messageText =
-    message && (message.ok ? t(message.key, message.result ?? {}) : words.errors[message.key] ?? words.errors.server_error);
 
   const backupState = data?.backup;
   const warning = backupState?.folderMissing ? 'warnFolderMissing' : backupState?.onlyLocal ? 'warnOnlyLocal' : null;
@@ -200,8 +222,13 @@ export default function App() {
         </div>
       </header>
       {message && (
-        <p className={message.ok ? 'message ok' : 'message error'} role="status" onClick={() => setMessage(null)}>
-          {messageText}
+        <p className="message ok" role="status" onClick={() => setMessage(null)}>
+          {t(message.key, message.result ?? {})}
+        </p>
+      )}
+      {data?.problem && (
+        <p className="message warning">
+          <span>{t('autoBackupFailed')} <small>{data.problem}</small></span>
         </p>
       )}
       {warning && !reminders.hidden(warning) && (
@@ -225,6 +252,12 @@ export default function App() {
         </p>
       )}
       <main>{data ? <Page key={pageVersion} /> : <p>…</p>}</main>
+      {problem && (
+        <Problem
+          key={problem.at.getTime()} problem={problem} lang={lang} onClose={() => setProblem(null)}
+          onRetry={problem.error.mainLoad || problem.outcome === 'savedNotShown' ? load : null}
+        />
+      )}
       {dialog && <Dialog {...dialog} />}
       {data && tour !== null && <Tour step={tour} onStep={showStep} onFinish={finishTour} setLang={setLang} />}
     </AppContext.Provider>

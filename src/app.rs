@@ -78,6 +78,8 @@ impl App {
                 let mut data = r::all_data(&db)?;
                 data.insert("backup".into(), r::backup_status(&db, &self.backup_dir)?);
                 data.insert("sheet".into(), sheet);
+                data.insert("problem".into(), problem().clone().into());
+                data.insert("version".into(), env!("CARGO_PKG_VERSION").into());
                 data.insert("canQuit".into(), self.on_quit.is_some().into());
                 ok(data.into())
             }
@@ -95,18 +97,19 @@ impl App {
                 None => Reply::empty(404),
             })),
             (Post, ["photos"]) => {
-                let db = self.db();
-                let photo = r::create_photo(&db, input)?;
-                let key = photo["id"].as_i64().unwrap_or(-1);
-                match folders::create(&db, key, &self.photos_dir) {
-                    Ok(photo) => ok(photo.into()),
-                    Err(e) => {
-                        // The photo is saved; the folder can be made later from its page.
-                        eprintln!("Photo folder not made / Folderul fotografiei nu a fost creat: {e}");
-                        ok(photo.into())
-                    }
-                }
+                let made = folders::create_photos(&self.db(), std::slice::from_ref(input), &self.photos_dir);
+                // For a single photo there is no row to point at.
+                let photo = made.map_err(|e| match e {
+                    Error::Row(_, inner) => *inner,
+                    other => other,
+                })?;
+                ok(photo.into_iter().next().map_or(Value::Null, Value::from))
             }
+            (Post, ["photos", "batch"]) => {
+                let photos = folders::create_photos(&self.db(), &list(input)?, &self.photos_dir)?;
+                ok(photos.into_iter().map(Value::from).collect())
+            }
+            (Put, ["photos", "batch"]) => ok(r::update_photos(&self.db(), &list(input)?)?.into()),
             (Get, ["photos", p, "folder"]) => ok(folders::contents(&self.db(), id(p))?),
             (Post, ["photos", p, "folder"]) => ok(folders::create(&self.db(), id(p), &self.photos_dir)?.into()),
             (Post, ["photos", p, "folder", "open"]) => {
@@ -137,6 +140,7 @@ impl App {
             (Put, ["settings"]) => ok(r::update_settings(&self.db(), input)?),
             (Post, ["backup"]) => {
                 let file = r::backup(&self.db(), &self.backup_dir, false)?;
+                *problem() = None;
                 ok(json!({ "file": file.to_string_lossy() }))
             }
             (Get, ["backups"]) => ok(r::list_backups(&self.db(), &self.backup_dir)?.into()),
@@ -175,7 +179,13 @@ impl App {
         let parts: Vec<&str> = path.strip_prefix("/api/").map(|p| p.split('/').filter(|s| !s.is_empty()).collect()).unwrap_or_default();
         let thumbnail = matches!(parts[..], ["photos", _, "thumbnail"]);
         let new_photo = method == Method::Post && parts == ["photos"];
-        let limit: u64 = if thumbnail || new_photo { 1024 * 1024 } else { 100 * 1024 };
+        // Many new photos arrive with their small pictures in one piece.
+        let limit: u64 = match parts[..] {
+            ["photos", "batch"] if method == Method::Post => 256 * 1024 * 1024,
+            ["photos", "batch"] => 5 * 1024 * 1024,
+            _ if thumbnail || new_photo => 1024 * 1024,
+            _ => 100 * 1024,
+        };
         let mut raw = Vec::new();
         if !reading {
             let reader = request.as_reader();
@@ -184,14 +194,11 @@ impl App {
             }
             if raw.len() as u64 > limit {
                 let _ = io::copy(reader, &mut io::sink());
-                return Reply::json(413, &json!({ "error": "invalid_image" }));
+                let code = if thumbnail || new_photo { "invalid_image" } else { "too_large" };
+                return Reply::json(413, &json!({ "error": code }));
             }
         }
-        let server_error = || Reply::json(500, &json!({ "error": "server_error" }));
-        let unreadable = || {
-            crate::app::log(&format!("{method} {path}: the request is not readable JSON"));
-            server_error()
-        };
+        let unreadable = || failure(&method, path, &Error::Other("the request is not readable JSON".into()));
         let input = match raw.iter().find(|c| !c.is_ascii_whitespace()) {
             None => Input::new(),
             Some(b'{' | b'[') => match serde_json::from_slice(&raw) {
@@ -221,18 +228,13 @@ impl App {
                     let quiet = ["sheet", "backup", "quit"].iter().any(|p| path.starts_with(&format!("/api/{p}")));
                     if !reading && !quiet && reply.status < 400 {
                         if let Err(e) = self.sheet.changed() {
-                            eprintln!("{e}");
+                            log(&format!("Sheet not scheduled: {e}"));
                         }
                     }
                     reply
                 }
                 Ok(None) => Reply::empty(404),
-                Err(Error::Rule(code)) => Reply::json(400, &json!({ "error": code })),
-                Err(e) => {
-                    eprintln!("{e}");
-                    crate::app::log(&format!("{method} {path}: {e}"));
-                    server_error()
-                }
+                Err(e) => failure(&method, path, &e),
             }
         } else if reading {
             screen(path)
@@ -243,13 +245,14 @@ impl App {
 
     fn handle(&self, mut request: Request) {
         let quitting = request.method() == &Method::Post && request.url() == "/api/quit";
-        let reply = catch_unwind(AssertUnwindSafe(|| self.respond_to(&mut request))).unwrap_or_else(|_| {
+        let reply = catch_unwind(AssertUnwindSafe(|| self.respond_to(&mut request))).unwrap_or_else(|panic| {
             // A transaction cut short must not stay open for the next request.
             let db = self.db();
             if !db.is_autocommit() {
                 let _ = db.execute_batch("ROLLBACK");
             }
-            Reply::json(500, &json!({ "error": "server_error" }))
+            let said = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
+            failure(request.method(), request.url(), &Error::Other(format!("crash: {}", said.unwrap_or("unknown"))))
         });
         let status = reply.status;
         let mut response = Response::from_data(reply.body).with_status_code(status).with_chunked_threshold(usize::MAX);
@@ -265,6 +268,35 @@ impl App {
             }
         }
     }
+}
+
+/// The photos of a request that saves several at once.
+fn list(input: &Input) -> Result<Vec<Input>> {
+    let rows = input.get("photos").and_then(Value::as_array).filter(|rows| !rows.is_empty());
+    rows.and_then(|rows| rows.iter().map(|row| row.as_object().cloned()).collect())
+        .ok_or_else(|| Error::Rule("invalid_value".into()))
+}
+
+/// What the screens are told when something is refused or goes wrong.
+fn failure(method: &Method, path: &str, error: &Error) -> Reply {
+    let (error, row) = match error {
+        Error::Row(row, inner) => (&**inner, Some(*row)),
+        other => (other, None),
+    };
+    let (status, detail) = match error {
+        Error::Rule(_) => (400, None),
+        Error::Explained(_, detail) => (400, Some(detail.clone())),
+        _ => (500, Some(error.to_string())),
+    };
+    let mut body = json!({ "error": error.code() });
+    if let Some(row) = row {
+        body["row"] = row.into();
+    }
+    if let Some(detail) = detail {
+        log(&format!("{method} {path}: {} ({detail})", error.code()));
+        body["detail"] = detail.into();
+    }
+    Reply::json(status, &body)
 }
 
 fn screen(path: &str) -> Reply {
@@ -289,6 +321,12 @@ fn screen(path: &str) -> Reply {
     Reply { status: 200, headers: vec![("Content-Type", kind), ("Cache-Control", "no-cache")], body: file.contents().to_vec() }
 }
 
+/// A failure that happened on its own, such as the automatic backup, for the screens to show.
+pub fn problem() -> MutexGuard<'static, Option<String>> {
+    static PROBLEM: Mutex<Option<String>> = Mutex::new(None);
+    PROBLEM.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Where messages go: there is no window to show them in.
 static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
@@ -298,6 +336,7 @@ pub fn log_to(file: PathBuf) {
 
 pub fn log(message: &str) {
     use std::io::Write;
+    let message = format!("{} {message}", crate::registry::now());
     println!("{message}");
     if let Some(path) = LOG.get() {
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {

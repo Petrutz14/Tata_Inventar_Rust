@@ -85,6 +85,8 @@ function mask(value, server) {
     if (key === 'sheet_key' || (key === 'key' && typeof v === 'string' && v.length >= 32)) return '<KEY>';
     if (key === 'initials') return undefined; // a setting only this version has
     if (key === 'canQuit') return undefined; // the program without a window always offers Close
+    if (['detail', 'problem', 'version'].includes(key)) return undefined; // what only this version reports
+    if (v === 'too_large') return 'invalid_image'; // the Node version called every oversized request a bad image
     return v;
   });
 }
@@ -253,7 +255,9 @@ async function fixedCases() {
   await both('GET', `/api/photos/${id}/folder`);
   await both('POST', `/api/photos/${id}/folder`, {});
   await both('POST', `/api/photos/999/folder/open`, {});
-  const rel = await both('POST', '/api/photos', { body: { title: 'Rel', year: 2026, folder: 'somewhere' } });
+  // Sent in two steps: unlike Node, a new photo whose folder cannot be made is refused here.
+  const rel = await both('POST', '/api/photos', { body: { title: 'Rel', year: 2026 } });
+  await both('PUT', `/api/photos/${rel.body.id}`, { body: { folder: 'somewhere' } });
   await both('POST', `/api/photos/${rel.body.id}/folder`, {});
   await both('POST', `/api/photos/${rel.body.id}/folder/open`, {});
 
