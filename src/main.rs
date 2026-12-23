@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use registru::app::{self, App, log};
-use registru::sheet::Sheet;
 use registru::{Error, Result, db, registry};
 
 fn var(name: &str) -> Option<String> {
@@ -59,10 +58,21 @@ fn start() -> Result<()> {
     let host = var("HOST").unwrap_or_else(|| "127.0.0.1".into());
     let url = format!("http://127.0.0.1:{port}");
 
+    // After an update the old program needs a moment to let go of the port.
+    let after_update = std::env::args().any(|a| a == "--after-update");
+    let mut bound = TcpListener::bind((host.as_str(), port));
+    for _ in 0..300 {
+        if !after_update || bound.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        bound = TcpListener::bind((host.as_str(), port));
+    }
+
     // The port comes first, so a second start never touches the data.
-    let listener = match TcpListener::bind((host.as_str(), port)) {
+    let listener = match bound {
         Ok(listener) => listener,
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && !after_update => {
             log(&format!("Already running / Rulează deja: {url}"));
             open_browser(&url);
             return Ok(());
@@ -87,10 +97,10 @@ fn start() -> Result<()> {
     *app::problem() = auto_backup();
 
     let app = Arc::new(App {
-        sheet: Sheet::new(database.clone()),
         db: database,
         backup_dir: backups,
         photos_dir: data.join("photos"),
+        exe: if cfg!(windows) { std::env::current_exe().ok() } else { None },
         on_quit: Some(Box::new(move || {
             // There is no screen left to show it on.
             if let Some(message) = auto_backup() {
@@ -104,13 +114,21 @@ fn start() -> Result<()> {
     let server = tiny_http::Server::from_listener(listener, None).map_err(|e| Error::Other(e.to_string()))?;
     app::serve(app, Arc::new(server));
     log(&format!("Print registry / Registru: {url}"));
-    open_browser(&url);
+    // After an update the page that asked for it is still open.
+    if !after_update {
+        open_browser(&url);
+    }
     loop {
         std::thread::park();
     }
 }
 
 fn main() {
+    // Asked by an older version before it lets this one take its place.
+    if std::env::args().any(|a| a == "--version") {
+        println!("Registru {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if let Err(e) = start() {
         show_failure(&format!("The app could not start. / Aplicația nu a putut porni.\n\n{e}"));
         std::process::exit(1);

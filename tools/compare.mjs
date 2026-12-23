@@ -3,8 +3,8 @@
 //
 //   node tools/compare.mjs <folder of the Node app> [number of random requests] [seed]
 //
-// Needs Node 24 and `cargo build --release`. Nothing outside temporary folders is written,
-// and the "Google Sheet" is a stand-in on this computer.
+// Needs Node 24 and `cargo build --release`. Nothing outside temporary folders is written.
+// Google Sheets exists only in the Node version, so its settings are left out of the comparison.
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
@@ -78,14 +78,12 @@ function mask(value, server) {
     .replaceAll(dir, '<DATA>')
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, '<TIME>')
     .replace(/registry-\d{8}-\d{6}-\d{3}\.db/g, '<BACKUP>');
-  // Each program was given its own address on the stand-in sheet.
-  const address = new RegExp(`127\\.0\\.0\\.1:${sheetPort}/(node|rust)/`, 'g');
-  return JSON.parse(text.replace(address, '<SHEET>/'), (key, v) => {
+  return JSON.parse(text, (key, v) => {
     if (key === 'thumb_version') return v > 0 ? 1 : v;
-    if (key === 'sheet_key' || (key === 'key' && typeof v === 'string' && v.length >= 32)) return '<KEY>';
+    if (['sheet', 'sheet_url', 'sheet_auto', 'sheet_key'].includes(key)) return undefined;
     if (key === 'initials') return undefined; // a setting only this version has
     if (key === 'canQuit') return undefined; // the program without a window always offers Close
-    if (['detail', 'problem', 'version'].includes(key)) return undefined; // what only this version reports
+    if (['detail', 'problem', 'version', 'canUpdate'].includes(key)) return undefined; // what only this version reports
     if (v === 'too_large') return 'invalid_image'; // the Node version called every oversized request a bad image
     return v;
   });
@@ -121,9 +119,8 @@ function tables(server) {
   for (const { name } of db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()) {
     out[name] = db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all().map((row) => {
       for (const [k, v] of Object.entries(row)) if (v instanceof Uint8Array) row[k] = Buffer.from(v).toString('base64');
-      if (row.key === 'sheet_key') row.value = '<KEY>';
       return row;
-    });
+    }).filter((row) => !(name === 'settings' && row.key.startsWith('sheet_')));
   }
   db.close();
   return mask(out, server);
@@ -135,24 +132,6 @@ const write = (server, sql, ...values) => {
   db.prepare(sql).run(...values);
   db.close();
 };
-
-// ---------------------------------------------------------------- the stand-in sheet
-
-const mock = { mode: 'ok', received: {} };
-const sheet = http.createServer((req, res) => {
-  const parts = [];
-  req.on('data', (d) => parts.push(d));
-  req.on('end', () => {
-    const [, who, step] = req.url.split('/');
-    if (step === 'exec') {
-      mock.received[who].push({ method: req.method, type: req.headers['content-type'], body: JSON.parse(Buffer.concat(parts)) });
-      res.writeHead(302, { location: `/${who}/reply` }).end();
-    } else if (mock.mode === 'denied') res.end('<html>Sign in</html>');
-    else res.end(JSON.stringify(mock.mode === 'ok' ? { ok: true } : { ok: false, error: mock.mode }));
-  });
-});
-await new Promise((done) => sheet.listen(0, '127.0.0.1', done));
-const sheetPort = sheet.address().port;
 
 // ---------------------------------------------------------------- random requests
 
@@ -188,7 +167,8 @@ const printInput = {
   size_id: () => maybe([1, 2, 3, 4, '2']),
   paper: () => maybe(words),
   price: () => maybe([null, '', 150, '150,50', '99.999', 1.005, 0, '1e2', '  12  '], ['-1', 'abc', '1,2,3', true, [], {}, -5]),
-  sold_date: () => maybe(['', '2026-12-01', '2026-99-99'], ['1/2/2026', null, 'x']),
+  // Days that do not exist are left out: only this version refuses them.
+  sold_date: () => maybe(['', '2026-12-01'], ['1/2/2026', null, 'x']),
   order_id: () => maybe(words),
   country: () => maybe(['RO', 'DE', '']),
   hologram: () => maybe(['H-1', '']),
@@ -284,7 +264,6 @@ async function fixedCases() {
   await both('PUT', '/api/settings', { body: { backup_dir: '§/absent' } });
   await both('PUT', '/api/settings', { body: { ap_limit: -1 } });
   await both('PUT', '/api/settings', { body: { ap_limit: 4, csv_separator: '|' } }); // refused as a whole
-  await both('PUT', '/api/settings', { body: { sheet_url: 'https://example.com/x' } });
   for (const server of pair) mkdirSync(join(server.dir, 'OneDrive'));
   await both('PUT', '/api/settings', { body: { backup_dir: '§/OneDrive' } });
   await both('POST', '/api/backup', {});
@@ -294,37 +273,6 @@ async function fixedCases() {
   for (const body of [{}, { source: 'local', name: '../registry.db' }, { source: 'x', name: 'y' }, { source: 'local', name: 'registry-20000101-000000-000.db' }]) {
     await both('POST', '/api/restore', { body });
   }
-}
-
-async function sheetCases() {
-  for (const server of pair) write(server, "UPDATE settings SET value = ? WHERE key = 'sheet_url'", `http://127.0.0.1:${sheetPort}/${server.kind}/exec`);
-  const send = async (mode) => {
-    mock.mode = mode;
-    mock.received = { node: [], rust: [] };
-    await both('POST', '/api/sheet/send', {});
-    same(`sheet rows sent (${mode})`, mask(mock.received.node, pair[0]), mask(mock.received.rust, pair[1]));
-    await both('GET', '/api/sheet');
-  };
-  for (const mode of ['ok', 'key', 'denied', 'Sheet "x" missing', 'unreachable', 'denied']) await send(mode);
-  await send('ok');
-
-  // Automatic sending: several quick changes make one send; a failed change makes none.
-  await both('PUT', '/api/settings', { body: { sheet_auto: '1' } });
-  await sleep(2500);
-  mock.received = { node: [], rust: [] };
-  await both('POST', '/api/sizes', { body: { name: 'AUTO1' } });
-  await both('POST', '/api/sizes', { body: { name: 'AUTO2' } });
-  await sleep(2500);
-  same('automatic: number of sends', mock.received.node.length, mock.received.rust.length);
-  same('automatic: rows', mask(mock.received.node, pair[0]), mask(mock.received.rust, pair[1]));
-  mock.received = { node: [], rust: [] };
-  await both('POST', '/api/sizes', { body: { name: 'AUTO1' } }); // refused
-  await both('POST', '/api/backup', {}); // not a change to the register
-  await sleep(2500);
-  same('automatic: nothing to send', [0, 0], [mock.received.node.length, mock.received.rust.length]);
-  await both('PUT', '/api/settings', { body: { sheet_auto: '0' } });
-  await sleep(2500);
-  for (const server of pair) write(server, "UPDATE settings SET value = '' WHERE key = 'sheet_url'");
 }
 
 async function compareEverything(label) {
@@ -399,11 +347,9 @@ try {
     const before = checks;
     if (from === 'a version 1 registry') await compareEverything('after upgrade');
     await fixedCases();
-    await sheetCases();
     const ids = JSON.parse((await request(pair[0], 'GET', '/api/data')).raw);
     const known = { photos: ids.photos.map((p) => p.id), prints: ids.prints.map((p) => p.id) };
     for (let i = 0; i < randomCount; i++) await randomRequest(known);
-    await sheetCases();
     const size = await compareEverything(from);
 
     // Restoring a backup taken in the middle gives the same registry in both.
@@ -432,6 +378,5 @@ try {
   process.exitCode = differences.length ? 1 : 0;
 } finally {
   await Promise.all([...running].map(stop));
-  sheet.close();
   rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 }

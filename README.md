@@ -8,7 +8,9 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Treceți de la versiunea cu Node.js:** închideți aplicația veche cu **Închide aplicația**, copiați folderul `data` undeva de siguranță, apoi puneți `Registru.exe` în același folder ca vechea aplicație, lângă `data`. Registrul, copiile și folderele fotografiilor rămân valabile. Nu mutați `data` în alt loc: folderele fotografiilor sunt ținute cu adresa completă. Nu folosiți ambele versiuni în același timp.
 
-**Actualizare:** apăsați **Închide aplicația**, apoi înlocuiți `Registru.exe`. Nu ștergeți și nu înlocuiți niciodată `data`.
+**Actualizare:** în **Setări → General**, apăsați **Caută actualizări**, apoi **Actualizează**. Se face o copie de siguranță, aplicația repornește singură, iar versiunea veche rămâne ca `Registru-previous.exe`. Manual: apăsați **Închide aplicația**, apoi înlocuiți `Registru.exe`. Nu ștergeți și nu înlocuiți niciodată `data`.
+
+**Text nesalvat:** ce ați scris într-un formular de fotografie se păstrează dacă pagina se închide sau se blochează; la redeschiderea formularului puteți recupera textul.
 
 **Pornire:** dublu clic pe `Registru.exe`; registrul se deschide în browser. Când ați terminat, apăsați **Închide aplicația** (sus): se face o copie de siguranță. Închiderea filei din browser nu oprește aplicația; un nou dublu clic o redeschide.
 
@@ -26,15 +28,6 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Ediții:** la fiecare fotografie treceți tirajul ediției limitate, numărul de probe de artist și bifați dacă are și ediție deschisă. Numerotarea este una singură pe fotografie, indiferent de format. Formatul, hârtia, prețul, țara și holograma țin de fiecare print. Tirajul nu se mai schimbă după primul print numerotat.
 
-**Google Sheet (opțional):** registrul din aplicație este cel principal; foaia de calcul este o copie pe care aplicația o completează.
-
-1. În foaie: **Extensii > Apps Script**. Adăugați un fișier nou (**Files → + → Script**), lipiți scriptul din **Setări → Google Sheet** (butonul **Copiază scriptul**) și salvați. Nu ștergeți ce e deja acolo; dacă există deja o funcție `doPost`, opriți-vă.
-2. **Deploy > New deployment**, tip **Web app**, *Execute as: Me*, *Who has access: Anyone*. Aprobați accesul.
-3. Copiați adresa aplicației web în **Setări → Google Sheet** și salvați.
-4. Ștergeți din foaie rândurile `[Exemplu]`, apoi **Trimite acum**. Dacă totul arată bine, bifați trimiterea automată.
-
-Se scriu doar taburile **Registru Ediții** și **Catalog Fotografii**; rândurile adăugate de mână (cu alt cod) rămân. Ce modificați de mână într-un rând al aplicației se pierde la următoarea trimitere. Scriptul conține o cheie secretă: nu îl dați mai departe. După o restaurare, trimiterea automată se oprește, iar în foaie pot rămâne rânduri mai noi decât copia: verificați-le.
-
 **Ajutor:** la prima pornire apare o scurtă prezentare; butonul de ajutor o reia. Butonul cu lună/soare schimbă modul de noapte.
 
 **Datele** sunt în `data\registry.db`, lângă `Registru.exe`. Se face o copie la fiecare pornire și la **Închide aplicația** (nu și dacă opriți direct laptopul). În **Setări → Copii de siguranță** alegeți un stick USB sau un folder din cloud pentru copii. Se păstrează ultimele 30. Aplicația vă avertizează cât timp copiile sunt doar pe laptop; avertismentul poate fi amânat o zi (**Amintește mai târziu**) sau oprit (**Nu mai aminti**), iar din **Copii de siguranță** îl puteți porni din nou.
@@ -51,7 +44,11 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 
 **Moving from the Node.js version:** close the old app with **Close app**, copy the `data` folder somewhere safe, then put `Registru.exe` in the same folder as the old app, next to `data`. The register, the backups and the photo folders keep working. Do not move `data` elsewhere: photo folders are stored with their full address. Do not run both versions at once.
 
-**Update:** press **Close app**, then replace `Registru.exe`. Never delete or replace `data`.
+**Update:** in **Settings → General**, press **Check for updates**, then **Update now**. A backup is made, the app restarts by itself, and the old version is kept as `Registru-previous.exe`. By hand: press **Close app**, then replace `Registru.exe`. Never delete or replace `data`.
+
+**Unsaved text:** what you typed in a photo form is kept if the page is closed or crashes; open the form again to bring it back.
+
+**Publishing a new version (developer):** raise `version` in `Cargo.toml`, build, then on GitHub open **Releases → Draft a new release**, create the tag `v` plus that number (for example `v1.3.0`), attach `target/release/Registru.exe` and publish. The button only works while the repository is public.
 
 **Start:** double-click `Registru.exe`; the register opens in the browser. When you are done, press **Close app** (top): a backup is made. Closing the browser tab does not stop the app; double-clicking again reopens it.
 
@@ -68,15 +65,6 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 **Initials:** in **Settings → General** choose the letters in the print code (`PA` by default). Codes already made do not change.
 
 **Editions:** for each photo enter the limited edition size, the number of artist's proofs, and tick whether it also has an open edition. There is one numbering per photo, whatever the size. Size, paper, price, country and hologram belong to each print. The edition size is fixed after the first numbered print.
-
-**Google Sheet (optional):** the register in the app is the master; the spreadsheet is a copy the app fills in.
-
-1. In the sheet: **Extensions > Apps Script**. Add a new file (**Files → + → Script**), paste the script from **Settings → Google Sheet** (**Copy script** button) and save. Do not delete what is already there; if there is already a `doPost` function, stop.
-2. **Deploy > New deployment**, type **Web app**, *Execute as: Me*, *Who has access: Anyone*. Approve the access.
-3. Paste the web app address into **Settings → Google Sheet** and save.
-4. Delete the `[Exemplu]` rows from the sheet, then **Send now**. If it looks right, tick automatic sending.
-
-Only the **Registru Ediții** and **Catalog Fotografii** tabs are written; rows you add by hand (with another code) stay. Hand edits to a row the app owns are lost at the next send. The script holds a secret key: do not pass it on. After a restore, automatic sending is turned off, and the sheet may still hold rows newer than the copy: check them.
 
 **Help:** a short tour appears on first use; the help button replays it. The moon/sun button switches night mode.
 
@@ -122,7 +110,7 @@ There is no Docker image for this version.
 
 ## Compared with the Node.js version
 
-`node tools/compare.mjs <folder of the Node app>` runs both programs side by side, sends them the same requests (fixed cases and random ones, including bad input) and compares the replies, the database tables, the CSV files, the rows sent to a stand-in Google Sheet, restores, and each program opening the other's data.
+`node tools/compare.mjs <folder of the Node app>` runs both programs side by side, sends them the same requests (fixed cases and random ones, including bad input) and compares the replies, the database tables, the CSV files, restores, and each program opening the other's data.
 
 Measured on one Windows 11 computer with 300 photos and 900 prints:
 

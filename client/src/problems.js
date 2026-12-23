@@ -1,6 +1,6 @@
 /**
  * Every error ends up here, to be shown on the screen.
- * `outcome` says what happened to the work: notSaved, unknown, savedNotShown, load, export or crash.
+ * `outcome` says what happened to the work: notSaved, unknown, savedNotShown, load, export, update or crash.
  */
 let show = null;
 let waiting = null;

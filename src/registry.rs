@@ -106,17 +106,6 @@ pub fn update_settings(db: &Connection, input: &Input) -> Result<Value> {
             }
             set_setting(db, "verify_url", &url)?;
         }
-        if let Some(value) = input.get("sheet_url") {
-            let url = text(Some(value));
-            // The register is sent to this address, so nothing but a Google script is accepted.
-            if !url.is_empty() && !url.starts_with("https://script.google.com/") {
-                return fail("invalid_sheet_url");
-            }
-            set_setting(db, "sheet_url", &url)?;
-        }
-        if let Some(value) = input.get("sheet_auto") {
-            set_setting(db, "sheet_auto", if input::raw_text(Some(value)) == "1" { "1" } else { "0" })?;
-        }
         Ok(Value::Object(settings(db)?))
     })
 }
@@ -529,6 +518,10 @@ pub fn update_print(db: &Connection, id: i64, input: &Input) -> Result<Row> {
         if !sold_date.is_empty() && !is_date_shape(sold_date) {
             return fail("invalid_value");
         }
+        // A day that does not exist is refused; one stored earlier does not block other changes.
+        if sold_date != str_of(&old, "sold_date") {
+            day(Some(&Value::from(sold_date)))?;
+        }
         if status == "void" && reason.is_empty() {
             return fail("reason_required");
         }
@@ -827,10 +820,10 @@ fn copy_tables(db: &Connection, before: &Row) -> Result<()> {
     let restored = setting(db, "next_code")?;
     let next_code = input::parse_number(str_of(before, "next_code")).max(input::parse_number(&restored));
     set_setting(db, "next_code", &(next_code as i64).to_string())?;
-    for key in ["backup_dir", "archive_dir", "sheet_url", "sheet_key"] {
+    for key in ["backup_dir", "archive_dir"] {
         set_setting(db, key, str_of(before, key))?;
     }
-    set_setting(db, "sheet_auto", "0")
+    db::remove_old_settings(db)
 }
 
 /// Refuses damaged or unknown files, and brings an older backup up to the current layout.

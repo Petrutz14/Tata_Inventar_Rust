@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from './api.js';
 import Icon from './Icon.jsx';
 import Backups from './Backups.jsx';
-import SheetCard from './SheetCard.jsx';
+import UpdateCard from './UpdateCard.jsx';
 import { useApp, useDirty } from './context.js';
 
 export default function Settings() {
@@ -17,8 +17,8 @@ export default function Settings() {
     const result = await run(action, 'saved');
     if (result) after?.(result);
   };
-  const { initials, ap_limit, csv_separator, backup_dir, archive_dir } = form;
-  useDirty('settings', ['initials', 'ap_limit', 'csv_separator', 'backup_dir', 'archive_dir'].some((k) => String(form[k]) !== data.settings[k]));
+  const { initials, ap_limit, csv_separator, backup_dir, archive_dir, verify_url } = form;
+  useDirty('settings', ['initials', 'ap_limit', 'csv_separator', 'backup_dir', 'archive_dir', 'verify_url'].some((k) => String(form[k]) !== data.settings[k]));
 
   /** Saves only the fields of one tab, so unsaved changes on another are left alone. */
   const saveOnly = (...keys) =>
@@ -30,7 +30,7 @@ export default function Settings() {
   return (
     <>
       <div className="tabs" role="tablist" data-tour="tabs">
-        {[['formats', 'tabFormats'], ['backups', 'tabBackups'], ['sheet', 'tabSheet'], ['general', 'tabGeneral']].map(([name, label]) => (
+        {[['formats', 'tabFormats'], ['backups', 'tabBackups'], ['general', 'tabGeneral']].map(([name, label]) => (
           <button key={name} role="tab" aria-selected={tab === name} className={tab === name ? 'active' : ''} onClick={() => setTab(name)}>
             {t(label)}
           </button>
@@ -89,12 +89,8 @@ export default function Settings() {
         )}
         <Backups />
       </div>
-      <div hidden={tab !== 'sheet'}>
-        {/* Starts over when the stored values change, e.g. after a restore. */}
-        <SheetCard key={[data.settings.sheet_url, data.settings.sheet_auto, data.settings.verify_url].join('|')} />
-      </div>
       <div hidden={tab !== 'general'}>
-        <form className="card grid" onSubmit={saveOnly('initials', 'ap_limit', 'csv_separator', 'archive_dir')}>
+        <form className="card grid" onSubmit={saveOnly('initials', 'ap_limit', 'csv_separator', 'archive_dir', 'verify_url')}>
           <label className="wide">
             {t('initials')}
             <input required maxLength={6} pattern="[A-Za-z0-9]+" value={initials} onChange={set('initials')} />
@@ -113,10 +109,15 @@ export default function Settings() {
             <input value={archive_dir} onChange={set('archive_dir')} placeholder="D:\Foto" />
             <small className="muted">{t('archiveHint')}</small>
           </label>
+          <label className="wide">
+            {t('verifyUrl')}
+            <input value={verify_url} onChange={set('verify_url')} />
+          </label>
           <div className="actions wide">
             <button className="primary">{t('save')}</button>
           </div>
         </form>
+        <UpdateCard />
       </div>
     </>
   );

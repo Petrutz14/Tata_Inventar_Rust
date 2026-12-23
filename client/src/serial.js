@@ -1,5 +1,5 @@
 // Shared by the server and the screens, so the confirmation shows the exact serial.
-// Same form as in the studio's Google Sheet, with the initials from Settings: PA-26-014-LE-01/25, -AP-01/03, -OE-0001.
+// The studio's code form, with the initials from Settings: PA-26-014-LE-01/25, -AP-01/03, -OE-0001.
 const pad = (n, width) => String(n).padStart(width, '0');
 const outOf = (number, total) => {
   const width = Math.max(2, String(total).length);

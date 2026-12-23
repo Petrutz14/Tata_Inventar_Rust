@@ -2,7 +2,7 @@ import { Component, useState } from 'react';
 import { dictionaries } from './i18n.js';
 import { report, reportText, technical } from './problems.js';
 
-const OUTCOMES = { notSaved: 'problemNotSaved', unknown: 'problemUnknown', savedNotShown: 'problemShown', load: 'problemLoad', export: 'problemExport' };
+const OUTCOMES = { notSaved: 'problemNotSaved', unknown: 'problemUnknown', savedNotShown: 'problemShown', load: 'problemLoad', export: 'problemExport', update: 'problemUpdate', crash: 'problemCrash' };
 
 /** The clear message, what happened to the work, and the technical message to pass on. */
 export function Problem({ problem, lang, onClose, onRetry }) {

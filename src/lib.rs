@@ -4,6 +4,6 @@ pub mod error;
 pub mod folders;
 pub mod input;
 pub mod registry;
-pub mod sheet;
+pub mod update;
 
 pub use error::{Error, Result};

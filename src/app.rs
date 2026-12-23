@@ -3,7 +3,7 @@
 use std::io::{self, Read};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -13,8 +13,7 @@ use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::input::{Input, integer, parse_number};
-use crate::sheet::Sheet;
-use crate::{Error, Result, folders, registry as r};
+use crate::{Error, Result, folders, registry as r, update};
 
 static SCREENS: Dir = include_dir!("$CARGO_MANIFEST_DIR/client/dist");
 
@@ -22,9 +21,10 @@ pub struct App {
     pub db: Arc<Mutex<Connection>>,
     pub backup_dir: PathBuf,
     pub photos_dir: PathBuf,
-    pub sheet: Arc<Sheet>,
     /// Set when the app has no window to close, so the screens offer a Close button.
     pub on_quit: Option<Box<dyn Fn() + Send + Sync>>,
+    /// The program file, where it can replace itself with a newer one.
+    pub exe: Option<PathBuf>,
 }
 
 struct Reply {
@@ -73,18 +73,17 @@ impl App {
         let done = || Ok(Some(Reply::json(200, &json!({ "ok": true }))));
         match (method, parts) {
             (Get, ["data"]) => {
-                let sheet = self.sheet.status().json();
                 let db = self.db();
                 let mut data = r::all_data(&db)?;
                 data.insert("backup".into(), r::backup_status(&db, &self.backup_dir)?);
-                data.insert("sheet".into(), sheet);
                 data.insert("problem".into(), problem().clone().into());
                 data.insert("version".into(), env!("CARGO_PKG_VERSION").into());
                 data.insert("canQuit".into(), self.on_quit.is_some().into());
+                data.insert("canUpdate".into(), self.exe.is_some().into());
                 ok(data.into())
             }
-            (Get, ["sheet"]) => ok(self.sheet.status().json()),
-            (Post, ["sheet", "send"]) => ok(self.sheet.send_now()?),
+            (Get, ["update"]) if self.exe.is_some() => ok(update::check()?),
+            (Post, ["update"]) if self.exe.is_some() => ok(self.update()?),
             (Get, ["photos", p, "history"]) => ok(r::photo_history(&self.db(), id(p))?),
             (Put, ["photos", p, "thumbnail"]) => ok(r::set_thumbnail(&self.db(), id(p), input.get("data"))?.into()),
             (Delete, ["photos", p, "thumbnail"]) => ok(r::delete_thumbnail(&self.db(), id(p))?.into()),
@@ -160,6 +159,18 @@ impl App {
         }
     }
 
+    /// Downloads and checks the new version, backs up, then swaps the program.
+    fn update(&self) -> Result<Value> {
+        static BUSY: Mutex<()> = Mutex::new(());
+        let Some(exe) = &self.exe else { return Err(Error::Rule("invalid_value".into())) };
+        let _one = BUSY.try_lock().map_err(|_| Error::Rule("update_busy".into()))?;
+        let staged = update::stage(exe)?;
+        r::backup(&self.db(), &self.backup_dir, false).map_err(|e| Error::Explained("update_backup".into(), e.to_string()))?;
+        update::swap(exe, &staged)?;
+        log(&format!("Updated to {}", staged.version));
+        Ok(json!({ "version": staged.version }))
+    }
+
     fn respond_to(&self, request: &mut Request) -> Reply {
         let method = request.method().clone();
         let url = request.url().to_string();
@@ -210,29 +221,13 @@ impl App {
         };
 
         if path == "/api/quit" && method == Method::Post && self.on_quit.is_some() {
-            // A change still waiting for the sheet is sent first, without holding up the close for long.
-            let (finished, wait) = mpsc::channel();
-            let sheet = self.sheet.clone();
-            thread::spawn(move || {
-                sheet.flush();
-                let _ = finished.send(());
-            });
-            let _ = wait.recv_timeout(Duration::from_secs(15));
             return Reply::json(200, &json!({ "ok": true }));
         }
 
         if path.starts_with("/api/") {
             let get = if method == Method::Head { Method::Get } else { method.clone() };
             match self.api(&get, &parts, query, &input) {
-                Ok(Some(reply)) => {
-                    let quiet = ["sheet", "backup", "quit"].iter().any(|p| path.starts_with(&format!("/api/{p}")));
-                    if !reading && !quiet && reply.status < 400 {
-                        if let Err(e) = self.sheet.changed() {
-                            log(&format!("Sheet not scheduled: {e}"));
-                        }
-                    }
-                    reply
-                }
+                Ok(Some(reply)) => reply,
                 Ok(None) => Reply::empty(404),
                 Err(e) => failure(&method, path, &e),
             }
@@ -245,6 +240,7 @@ impl App {
 
     fn handle(&self, mut request: Request) {
         let quitting = request.method() == &Method::Post && request.url() == "/api/quit";
+        let updating = request.method() == &Method::Post && request.url() == "/api/update";
         let reply = catch_unwind(AssertUnwindSafe(|| self.respond_to(&mut request))).unwrap_or_else(|panic| {
             // A transaction cut short must not stay open for the next request.
             let db = self.db();
@@ -266,6 +262,12 @@ impl App {
             if let Some(quit) = &self.on_quit {
                 quit();
             }
+        }
+        if updating && status == 200 {
+            // The new program is waiting for the port. No change is cut short while the database is held.
+            thread::sleep(Duration::from_millis(300));
+            let _db = self.db();
+            std::process::exit(0);
         }
     }
 }

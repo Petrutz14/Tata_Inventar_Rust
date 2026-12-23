@@ -3,10 +3,11 @@ function failure(code, technical, extra) {
   return Object.assign(new Error(code), { code, technical, ...extra });
 }
 
-async function send(method, path, body) {
+async function send(method, path, body, signal) {
   try {
     return await fetch(`/api${path}`, {
       method,
+      signal,
       headers: method === 'GET' ? {} : { 'content-type': 'application/json' },
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
     });
@@ -30,8 +31,8 @@ async function answer(method, path, response, read) {
   throw failure(code, [what, code, data?.detail].filter(Boolean).join(' | '), { row: data?.row });
 }
 
-export async function api(method, path, body) {
-  return answer(method, path, await send(method, path, body), (response) => response.json());
+export async function api(method, path, body, signal) {
+  return answer(method, path, await send(method, path, body, signal), (response) => response.json());
 }
 
 /** Saves a file the app makes, such as the CSV export. */

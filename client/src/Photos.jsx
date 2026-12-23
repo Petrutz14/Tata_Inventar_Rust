@@ -9,6 +9,7 @@ import History from './History.jsx';
 import { isPhoto, shrink } from './images.js';
 import { readMetadata } from './metadata.js';
 import Thumbnail from './Thumbnail.jsx';
+import { closeDraft, dropDraft, readDraft, writeDraft } from './drafts.js';
 
 const EMPTY = {
   title: '', series: '', year: new Date().getFullYear(), taken_date: '', location: '', public_space: 0, folder: '', notes: '', le_cap: '', ap_count: '', has_oe: 0, raw_file: '', rights_notes: '',
@@ -20,7 +21,7 @@ const differs = (a, b) =>
   Object.keys(EMPTY).some((k) => (FLAGS.includes(k) ? !a[k] !== !b[k] : String(a[k] ?? '') !== String(b[k] ?? '')));
 
 export default function Photos() {
-  const { data, focus, leave, t } = useApp();
+  const { data, focus, leave, dirty, ask, t } = useApp();
   const [selected, setSelected] = useState(focus); // photo id, 'new', 'batch', 'bulk' or null
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
@@ -31,6 +32,35 @@ export default function Photos() {
   const [picked, setPicked] = useState(new Set());
   const nextKey = useRef(0);
   const session = useRef(0); // grows when a batch is dropped, so late pictures are ignored
+  // New photos typed before a crash or a closed tab, and whether a new single photo was.
+  const [oldBatch, setOldBatch] = useState(() => readDraft('batch'));
+  const [oldNew, setOldNew] = useState(() => Boolean(readDraft('photo:new')));
+  const hadRows = useRef(false);
+
+  useEffect(() => {
+    if (drafts.length) {
+      hadRows.current = true;
+      setOldBatch(null);
+      // The small pictures are dropped only if the whole draft does not fit.
+      writeDraft(
+        'batch',
+        drafts.map(({ picture, ...row }) => row),
+        drafts.map(({ picture, thumbnail, ...row }) => ({ ...row, thumbnail: null })),
+      );
+    } else if (hadRows.current) {
+      // Saved, discarded or every row removed by hand.
+      hadRows.current = false;
+      dropDraft('batch');
+    }
+  }, [drafts]);
+  useEffect(() => () => closeDraft('batch'), []);
+
+  const bringBack = async () => {
+    const rows = oldBatch;
+    if (!(await select('batch'))) return;
+    nextKey.current = Math.max(...rows.map((r) => r.key));
+    setDrafts(rows.map((r) => ({ ...r, picture: r.thumbnail && `data:image/jpeg;base64,${r.thumbnail}` })));
+  };
 
   const q = query.trim().toLowerCase();
   const list = data.photos.filter(
@@ -47,6 +77,7 @@ export default function Photos() {
   };
   const select = async (id) => {
     if (id === selected) return true;
+    if (id !== 'new') setOldNew(Boolean(readDraft('photo:new')) && !dirty.has('photo'));
     if (!(await leave())) return false;
     clearBatch();
     setSelected(id);
@@ -146,6 +177,31 @@ export default function Photos() {
         </div>
       </aside>
       <section>
+        {oldBatch && selected !== 'batch' && (
+          <div className="message warning">
+            <span>{t('draftBatch', { n: oldBatch.length })}</span>
+            <span className="actions">
+              <button onClick={bringBack}>{t('draftRestore')}</button>
+              <button
+                onClick={async () => {
+                  if (!(await ask({ message: t('draftDropAsk'), confirmLabel: t('discard') }))) return;
+                  dropDraft('batch');
+                  setOldBatch(null);
+                }}
+              >
+                {t('discard')}
+              </button>
+            </span>
+          </div>
+        )}
+        {oldNew && selected !== 'new' && readDraft('photo:new') && (
+          <div className="message warning">
+            <span>{t('draftNew')}</span>
+            <span className="actions">
+              <button onClick={() => select('new')}>{t('draftOpen')}</button>
+            </span>
+          </div>
+        )}
         {selected === 'new' && <PhotoForm key="new" onSaved={setSelected} />}
         {selected === 'batch' && (
           <AddBatch rows={drafts} setRows={setDrafts} skipped={skipped} reading={reading} onDone={done} />
@@ -173,7 +229,10 @@ function PhotoDetail({ photo }) {
   const { ask, dirty, lang, t } = useApp();
   const [editing, setEditing] = useState(false);
   const toggle = async () => {
-    if (editing && dirty.has('photo') && !(await ask({ message: t('unsaved'), confirmLabel: t('discard') }))) return;
+    if (editing && dirty.has('photo')) {
+      if (!(await ask({ message: t('unsaved'), confirmLabel: t('discard') }))) return;
+      dropDraft(`photo:${photo.id}`);
+    }
     setEditing(!editing);
   };
 
@@ -222,6 +281,26 @@ function PhotoForm({ photo, onSaved }) {
     setForm({ ...form, taken_date, year: taken_date ? Number(taken_date.slice(0, 4)) : form.year });
   };
 
+  // What was typed here before a crash. For a saved photo it is offered only if the photo has not changed since.
+  const name = `photo:${photo?.id ?? 'new'}`;
+  const [draft, setDraft] = useState(() => {
+    const kept = readDraft(name);
+    return kept && (!photo || !differs(kept.base, start)) ? kept.form : null;
+  });
+  const changed = differs(form, photo ? { ...photo, le_cap: photo.le_cap ?? '' } : start);
+  const hadChanges = useRef(false);
+  useEffect(() => {
+    if (changed) {
+      hadChanges.current = true;
+      setDraft(null);
+      writeDraft(name, { base: start, form });
+    } else if (hadChanges.current) {
+      hadChanges.current = false;
+      dropDraft(name); // typed back to how it was
+    }
+  }, [form, changed]);
+  useEffect(() => () => closeDraft(name), [name]);
+
   const saving = useRef(false); // a double click must not make two photos
   const save = async (event) => {
     event.preventDefault();
@@ -233,13 +312,33 @@ function PhotoForm({ photo, onSaved }) {
       'saved',
     );
     saving.current = false;
-    if (result) onSaved(result.id);
+    if (result) {
+      dropDraft(name);
+      onSaved(result.id);
+    }
   };
   const toggleArchived = () => run(() => api('PUT', `/photos/${photo.id}`, { archived: !photo.archived }), 'saved');
 
   return (
     <form onSubmit={save} className="card grid">
       <h2 className="wide">{t(photo ? 'editPhoto' : 'newPhoto')}</h2>
+      {draft && (
+        <div className="message warning wide">
+          <span>{t('draftFound')}</span>
+          <span className="actions">
+            <button type="button" onClick={() => setForm({ ...draft, folder: form.folder })}>{t('draftRestore')}</button>
+            <button
+              type="button"
+              onClick={() => {
+                dropDraft(name);
+                setDraft(null);
+              }}
+            >
+              {t('discard')}
+            </button>
+          </span>
+        </div>
+      )}
       {photo ? <Thumbnail photo={photo} /> : <p className="muted wide">{t('pictureLater')}</p>}
       <label className="wide">{t('title')}<input required value={form.title} onChange={set('title')} /></label>
       <label>{t('series')}<input value={form.series} onChange={set('series')} /></label>

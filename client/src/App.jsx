@@ -9,6 +9,7 @@ import Settings from './Settings.jsx';
 import Icon from './Icon.jsx';
 import { Problem } from './Problem.jsx';
 import { onProblem, report, setVersion } from './problems.js';
+import { dropOpenDrafts } from './drafts.js';
 import Tour, { STEPS } from './Tour.jsx';
 import { useReminders } from './reminders.js';
 
@@ -108,8 +109,12 @@ export default function App() {
       }),
     );
   /** True if nothing is unsaved, or the user agrees to lose it. */
-  const leave = async () =>
-    !dirty.size || Boolean(await ask({ message: t('unsaved'), confirmLabel: t('discard') }));
+  const leave = async () => {
+    if (!dirty.size) return true;
+    if (!(await ask({ message: t('unsaved'), confirmLabel: t('discard') }))) return false;
+    dropOpenDrafts();
+    return true;
+  };
 
   // Closing or reloading the tab can only use the browser's own warning.
   useEffect(() => {
@@ -239,16 +244,6 @@ export default function App() {
             <button onClick={() => reminders.later(warning)}>{t('remindLater')}</button>
             <button onClick={() => reminders.never(warning)}>{t('remindNever')}</button>
           </span>
-        </p>
-      )}
-      {data?.sheet.error && (
-        <p className="message warning">
-          <span>{t('sheetWarn')} {words.errors[data.sheet.error] ?? data.sheet.error}</span>
-          {(page !== 'settings' || tab !== 'sheet') && (
-            <span className="actions">
-              <button onClick={() => goTo('settings', 'sheet')}>{t('tabSheet')}</button>
-            </span>
-          )}
         </p>
       )}
       <main>{data ? <Page key={pageVersion} /> : <p>…</p>}</main>

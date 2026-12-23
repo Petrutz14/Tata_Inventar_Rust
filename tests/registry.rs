@@ -4,18 +4,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use registru::app::{self, App};
 use registru::db::{self, Row};
 use registru::input::Input;
-use registru::sheet::{Sheet, sheet_rows};
 use registru::{Error, Result, folders, registry as r};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/registry-v1.db");
-const URL: &str = "https://script.google.com/macros/s/x/exec";
 
 struct Temp(PathBuf);
 
@@ -213,6 +210,16 @@ fn a_reprint_of_a_sold_print_stays_sold() {
 }
 
 #[test]
+fn a_sold_date_must_be_a_real_day() {
+    let s = setup();
+    let p = s.one();
+    for bad in ["2026-99-99", "2026-02-30"] {
+        assert_eq!(rule(s.update(&p, json!({ "status": "sold", "sold_date": bad }))), "invalid_date");
+    }
+    s.update(&p, json!({ "status": "sold", "sold_date": "2026-02-28" })).unwrap();
+}
+
+#[test]
 fn codes_are_never_reused() {
     let s = setup();
     s.update_photo(json!({ "archived": true })).unwrap();
@@ -274,11 +281,11 @@ fn serve(db: Connection, photos_dir: &Path) -> String {
     let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
     let base = format!("http://{}/api", server.server_addr());
     let app = App {
-        sheet: Sheet::new(db.clone()),
         db,
         backup_dir: photos_dir.join("backups"),
         photos_dir: photos_dir.to_path_buf(),
         on_quit: None,
+        exe: None,
     };
     app::serve(Arc::new(app), server);
     base
@@ -364,7 +371,7 @@ fn a_version_1_registry_is_upgraded_without_losing_anything() {
     assert_eq!(db.query_row("SELECT COUNT(*) FROM print_events", [], |r| r.get::<_, i64>(0)).unwrap(), 8);
     let photo = &all["photos"][0];
     assert_eq!([&photo["le_cap"], &photo["ap_count"], &photo["has_oe"]], [15, 1, 0]);
-    assert!(all["settings"]["sheet_key"].as_str().unwrap().len() >= 32);
+    assert_eq!(sheet_settings(&db), 0);
     let twice = db.execute_batch(
         "INSERT INTO prints (photo_id, size_id, kind, number, serial) VALUES (1, 1, 'LE', 9, 'PA-25-001-AP-A3-1')",
     );
@@ -391,8 +398,6 @@ fn restoring_a_backup_brings_the_data_back_and_never_reuses_a_photo_code() {
     let s = setup();
     let dir = Temp::new();
     s.one();
-    r::update_settings(&s.db, &input(json!({ "sheet_url": URL, "sheet_auto": "1" }))).unwrap();
-    let key = data(&s.db)["settings"]["sheet_key"].clone();
     let file = r::backup(&s.db, &dir.0, false).unwrap();
     let name = file.file_name().unwrap().to_str().unwrap();
     s.one();
@@ -403,8 +408,6 @@ fn restoring_a_backup_brings_the_data_back_and_never_reuses_a_photo_code() {
     assert_eq!(all["photos"].as_array().unwrap().len(), 1);
     assert_eq!(all["photos"][0]["title"], "Pod");
     assert_eq!(all["prints"].as_array().unwrap().len(), 1);
-    assert_eq!(all["settings"]["sheet_key"], key);
-    assert_eq!(all["settings"]["sheet_auto"], "0"); // an older registry must not overwrite the sheet by itself
     assert_eq!(r::create_photo(&s.db, &input(json!({ "title": "Next", "year": 2026 }))).unwrap()["code"], 3);
     let before = db::open(Path::new(restored["safety"].as_str().unwrap()), false).unwrap();
     assert_eq!(data(&before)["prints"].as_array().unwrap().len(), 2);
@@ -422,13 +425,8 @@ fn restore_accepts_an_old_backup_and_refuses_anything_else() {
     assert_eq!(rule(restore(junk)), "backup_invalid");
     assert_eq!(rule(restore("../registry.db")), "invalid_value");
     assert_eq!(data(&s.db)["photos"][0]["title"], "Pod");
-    r::update_settings(&s.db, &input(json!({ "sheet_url": URL, "sheet_auto": "1" }))).unwrap();
-    let key = data(&s.db)["settings"]["sheet_key"].clone();
     restore(old).unwrap();
     let all = data(&s.db);
-    assert_eq!(all["settings"]["sheet_url"], URL);
-    assert_eq!(all["settings"]["sheet_key"], key);
-    assert_eq!(all["settings"]["sheet_auto"], "0");
     assert_eq!(all["photos"][0]["title"], "Podul vechi");
     assert_eq!(all["prints"].as_array().unwrap().len(), 4);
 }
@@ -555,115 +553,43 @@ fn adding_a_photo_through_the_app_makes_its_folder() {
     assert_eq!(fs::read_dir(dir.0.join("PA-001")).unwrap().count(), 4);
 }
 
-#[test]
-fn the_sheet_rows_use_the_sheet_words_and_drop_mistakes() {
-    let s = setup_with("LE", 25);
-    s.update_photo(json!({ "has_oe": true, "public_space": true, "location": "Cluj" })).unwrap();
-    let sold = s.try_print("A3", "LE", json!({ "paper": "Rag" })).unwrap();
-    s.update(&sold, json!({ "status": "sold", "price": "120,5", "country": "RO", "order_id": "C1" })).unwrap();
-    let mistake = s.print("A2", "LE");
-    s.update(&mistake, json!({ "status": "void", "void_reason": "x" })).unwrap();
-    s.print("A2", "AP");
-    let rows: Value = sheet_rows(&s.db).unwrap().into();
-    assert_eq!(rows["removed"], json!(["PA-26-001-LE-02/25"]));
-    assert_eq!(rows["prints"].as_array().unwrap().len(), 2);
-    assert_eq!(rows["prints"][0].as_array().unwrap().len(), 16);
-    assert_eq!(rows["prints"][0][8], "AP"); // an available artist proof
-    assert_eq!(
-        rows["prints"][1].as_array().unwrap()[..14],
-        *json!(["PA-26-001-LE-01/25", "001", "Pod", "", "LE", "01/25", "29.7 x 42", "Rag", "Vândut", 120.5, "", "C1", "RO", ""])
-            .as_array()
-            .unwrap()
-    );
-    assert!(rows["prints"][1][14].as_str().unwrap().ends_with("?cod=PA-26-001-LE-01/25"));
-    assert_eq!(rows["photos"], json!([["001", "Pod", "", "2026", "Cluj", "Spațiu public", "", 25, 1, "Da", "Draft"]]));
-    s.update_photo(json!({ "site_status": "archived" })).unwrap();
-    assert_eq!(sheet_rows(&s.db).unwrap()["photos"][0][10], "Arhivat");
+/// How many of the removed Google Sheets settings are still stored.
+fn sheet_settings(db: &Connection) -> i64 {
+    db.query_row("SELECT COUNT(*) FROM settings WHERE key LIKE 'sheet%'", [], |r| r.get(0)).unwrap()
 }
 
-type Sent = Arc<Mutex<Vec<Value>>>;
-
-fn fake_sheet(db: &Arc<Mutex<Connection>>, sent: &Sent, reply: &Arc<Mutex<Value>>, delay: Duration) -> Arc<Sheet> {
-    let (sent, reply) = (sent.clone(), reply.clone());
-    let send = move |_: &str, body: &str| {
-        sent.lock().unwrap().push(serde_json::from_str(body).unwrap());
-        reply.lock().unwrap().clone()
-    };
-    Sheet::with(db.clone(), Box::new(send), delay)
+/// A registry written by an earlier 1.x version still holds the secret key of the sheet.
+fn add_sheet_settings(db: &Connection) {
+    db.execute_batch(
+        "INSERT INTO settings VALUES ('sheet_url', 'https://script.google.com/macros/s/x/exec'), ('sheet_auto', '1'),
+         ('sheet_key', 'SECRET-SHEET-KEY-0123456789abcdef0123456789')",
+    )
+    .unwrap();
 }
 
 #[test]
-fn the_sheet_is_sent_only_when_asked_or_set_to_automatic_and_failures_are_reported() {
-    let db = Arc::new(Mutex::new(setup().db));
-    let sent = Sent::default();
-    let reply = Arc::new(Mutex::new(json!({ "ok": true })));
-    let sheet = fake_sheet(&db, &sent, &reply, Duration::from_millis(50));
-    let settings = |value: Value| r::update_settings(&db.lock().unwrap(), &input(value));
-    let wait = || std::thread::sleep(Duration::from_millis(400));
-    assert_eq!(rule(sheet.send_now()), "sheet_missing");
-    assert_eq!(rule(settings(json!({ "sheet_url": "https://example.com/x" }))), "invalid_sheet_url");
-    settings(json!({ "sheet_url": URL })).unwrap();
-    sheet.changed().unwrap();
-    wait();
-    assert_eq!(sent.lock().unwrap().len(), 0);
-    settings(json!({ "sheet_auto": "1" })).unwrap();
-    sheet.changed().unwrap();
-    sheet.changed().unwrap();
-    wait();
-    assert_eq!(sent.lock().unwrap().len(), 1);
-    let key = data(&db.lock().unwrap())["settings"]["sheet_key"].clone();
-    assert_eq!(sent.lock().unwrap()[0]["key"], key);
-    let at = sheet.status().at;
-    assert!(at.is_some());
-    *reply.lock().unwrap() = json!({ "ok": false, "error": "key" });
-    assert_eq!(rule(sheet.send_now()), "sheet_key");
-    assert_eq!(sheet.status().at, at);
-    assert_eq!(sheet.status().error.as_deref(), Some("sheet_key"));
-}
+fn the_stored_sheet_key_is_erased_when_the_registry_is_opened_or_restored() {
+    let dir = Temp::new();
+    let file = dir.0.join("registry.db");
+    let db = db::open(&file, true).unwrap();
+    assert_eq!(sheet_settings(&db), 0);
+    add_sheet_settings(&db);
+    let old = r::backup(&db, &dir.0, false).unwrap();
+    drop(db);
 
-#[test]
-fn a_change_still_waiting_for_the_sheet_is_sent_when_flushed() {
-    let s = setup();
-    r::update_settings(&s.db, &input(json!({ "sheet_url": URL, "sheet_auto": "1" }))).unwrap();
-    s.one();
-    let db = Arc::new(Mutex::new(s.db));
-    let sent = Sent::default();
-    let sheet = fake_sheet(&db, &sent, &Arc::new(Mutex::new(json!({ "ok": true }))), Duration::from_secs(60));
-    sheet.changed().unwrap();
-    sheet.flush();
-    sheet.flush();
-    assert_eq!(sent.lock().unwrap().len(), 1);
-}
+    let db = db::open(&file, true).unwrap();
+    assert_eq!(sheet_settings(&db), 0);
+    assert!(data(&db)["settings"]["verify_url"].as_str().unwrap().contains("verificare"));
+    let holds_key = |path: &Path| fs::read(path).unwrap().windows(16).any(|w| w == b"SECRET-SHEET-KEY");
+    assert!(!holds_key(&file));
 
-/// Google answers a script's POST with a redirect to the reply, which has to be fetched with GET.
-#[test]
-fn a_redirect_from_the_script_is_followed_to_its_reply() {
-    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/exec", server.server_addr());
-    let seen = std::thread::spawn(move || {
-        let mut seen = Vec::new();
-        for first in [true, false] {
-            let mut request = server.recv().unwrap();
-            let mut body = String::new();
-            request.as_reader().read_to_string(&mut body).unwrap();
-            seen.push((request.method().to_string(), request.url().to_string(), body));
-            let response = if first {
-                tiny_http::Response::from_string("").with_status_code(302).with_header(
-                    tiny_http::Header::from_bytes("Location", "/reply").unwrap(),
-                )
-            } else {
-                tiny_http::Response::from_string(r#"{"ok":true}"#)
-            };
-            request.respond(response).unwrap();
-        }
-        seen
-    });
-    assert_eq!(registru::sheet::post(&url, "rows"), json!({ "ok": true }));
-    let seen = seen.join().unwrap();
-    assert_eq!(seen[0], ("POST".into(), "/exec".into(), "rows".into()));
-    assert_eq!(seen[1], ("GET".into(), "/reply".into(), String::new()));
-    // Nothing listens here any more.
-    assert_eq!(registru::sheet::post(&url, "rows"), json!({ "ok": false, "error": "unreachable" }));
+    // The old copy still has it; restoring that copy must not bring it back.
+    assert!(holds_key(&old));
+    let name = old.file_name().unwrap().to_str().unwrap();
+    r::restore(&db, &dir.0, &input(json!({ "source": "local", "name": name }))).unwrap();
+    assert_eq!(sheet_settings(&db), 0);
+    drop(db);
+    assert!(!holds_key(&file));
 }
 
 /// What must be untouched when a save is refused: photos, their history and pictures, and the next code.

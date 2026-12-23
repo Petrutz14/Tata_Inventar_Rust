@@ -111,7 +111,7 @@ const V3: &str = r#"
   INSERT INTO settings VALUES ('archive_dir', '');
 "#;
 
-// v4: match the studio's Google Sheet. A photo has one limited run, its artist proofs and
+// v4: the studio's own way of numbering. A photo has one limited run, its artist proofs and
 // optionally an open edition, shared by all formats; the format belongs to the print.
 // Serials already issued are kept exactly as they are.
 const V4: &str = r#"
@@ -158,8 +158,7 @@ const V4: &str = r#"
   INSERT OR IGNORE INTO sizes (name, dimensions) VALUES ('30X45', '30 x 45'), ('60X90', '60 x 90');
 
   INSERT INTO settings VALUES
-    ('verify_url', 'https://petrișor-art.com/verificare?cod='),
-    ('sheet_url', ''), ('sheet_auto', '0'), ('sheet_key', lower(hex(randomblob(24))));
+    ('verify_url', 'https://petrișor-art.com/verificare?cod=');
 "#;
 
 const MIGRATIONS: [&str; 4] = [V1, V2, V3, V4];
@@ -199,7 +198,15 @@ pub fn open(path: &Path, copy_before_upgrade: bool) -> Result<Connection> {
         })?;
     }
     db.execute_batch("PRAGMA foreign_keys = ON")?;
+    remove_old_settings(&db)?;
     Ok(db)
+}
+
+/// The Google Sheets link is gone; its secret key must not stay behind, also after a restore.
+pub fn remove_old_settings(db: &Connection) -> Result<()> {
+    // Overwrite the deleted bytes, so the key cannot be read from the file.
+    db.execute_batch("PRAGMA secure_delete = ON; DELETE FROM settings WHERE key IN ('sheet_url', 'sheet_auto', 'sheet_key')")?;
+    Ok(())
 }
 
 pub fn vacuum_into(db: &Connection, file: &Path) -> Result<()> {

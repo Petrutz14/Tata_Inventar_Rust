@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { formatDate, useApp } from './context.js';
 import { report } from './problems.js';
+import { dropAllDrafts } from './drafts.js';
 
 export default function Backups() {
   const { data, run, ask, leave, resetPage, t, lang } = useApp();
@@ -22,7 +23,10 @@ export default function Backups() {
     });
     if (!sure || !(await leave())) return;
     const { source, name } = backup;
-    if (await run(() => api('POST', '/restore', { source, name }), 'restoreDone')) resetPage();
+    if (await run(() => api('POST', '/restore', { source, name }), 'restoreDone')) {
+      dropAllDrafts();
+      resetPage();
+    }
   };
 
   return (
