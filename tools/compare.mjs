@@ -365,13 +365,17 @@ async function crossOver(ports) {
 
   const backups = [];
   for (const server of swapped) backups.push(JSON.parse((await request(server, 'POST', '/api/backup', {})).raw).file);
+  const taken = [await content(swapped[0]), await content(swapped[1])];
   for (const [i, server] of swapped.entries()) {
     const name = `registry-20300101-000000-00${i}.db`;
     copyFileSync(backups[1 - i], join(server.dir, 'backups', name));
-    const expected = await content(swapped[1 - i]);
+    // Added after the backup, so it has to be gone once the other one's backup is restored.
+    const photo = JSON.parse((await request(server, 'POST', '/api/photos', { body: { title: 'Later', year: 2026, le_cap: 5 } })).raw);
+    await request(server, 'POST', `/api/photos/${photo.id}/prints`, { body: { kind: 'LE', size_id: 1 } });
+    same(`${server.kind}: something was added`, taken[i].photos.length + 1, (await content(server)).photos.length);
     const reply = await request(server, 'POST', '/api/restore', { body: { source: 'local', name } });
     same(`${server.kind} restores the other one's backup`, 200, reply.status);
-    if (i === 0) same(`${server.kind}: restored contents`, expected, await content(server));
+    same(`${server.kind}: restored contents`, taken[1 - i], await content(server));
   }
   await Promise.all(swapped.map(stop));
 }
