@@ -1,0 +1,26 @@
+[package]
+name = "registru"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+include_dir = "0.7"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tiny_http = "0.12"
+ureq = "3"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# The file the laptop gets: Registru.exe
+[[bin]]
+name = "Registru"
+path = "src/main.rs"

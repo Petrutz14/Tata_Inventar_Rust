@@ -1,0 +1,17 @@
+{
+  "name": "print-registry-screens",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build client",
+    "dev": "vite client",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.5"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+target/
+client/dist/
+data/
+backups/
+release/
+.claude/

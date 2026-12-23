@@ -1,0 +1,112 @@
+// One double-click starts the app with no window; it is closed from the app itself.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use registru::app::{self, App, log};
+use registru::sheet::Sheet;
+use registru::{Error, Result, db, registry};
+
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+fn open_browser(url: &str) {
+    if var("NO_OPEN").is_some() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd").args(["/c", "start", "", url]).creation_flags(CREATE_NO_WINDOW).status();
+    }
+    #[cfg(not(windows))]
+    let _ = url;
+}
+
+/// A program without a window has to show a start-up failure in a box.
+fn show_failure(message: &str) {
+    log(message);
+    #[cfg(windows)]
+    if var("NO_OPEN").is_none() {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MessageBoxW(window: *mut core::ffi::c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+        }
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        const ICON_ERROR: u32 = 0x10;
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), wide(message).as_ptr(), wide("Registru").as_ptr(), ICON_ERROR);
+        }
+    }
+}
+
+fn start() -> Result<()> {
+    // Next to the program, wherever it was started from.
+    let data = match var("DATA_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => std::env::current_exe()?.parent().map(PathBuf::from).unwrap_or_default().join("data"),
+    };
+    let data = std::path::absolute(data)?;
+    std::fs::create_dir_all(&data)?;
+    app::log_to(data.join("server.log"));
+
+    let port: u16 = var("PORT").and_then(|p| p.parse().ok()).filter(|p| *p != 0).unwrap_or(4321);
+    let host = var("HOST").unwrap_or_else(|| "127.0.0.1".into());
+    let url = format!("http://127.0.0.1:{port}");
+
+    // The port comes first, so a second start never touches the data.
+    let listener = match TcpListener::bind((host.as_str(), port)) {
+        Ok(listener) => listener,
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            log(&format!("Already running / Rulează deja: {url}"));
+            open_browser(&url);
+            return Ok(());
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let database = Arc::new(Mutex::new(db::open(&data.join("registry.db"), true)?));
+    let backups = data.join("backups");
+
+    let auto_backup = {
+        let (database, backups) = (database.clone(), backups.clone());
+        move || {
+            let db = database.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(e) = registry::backup(&db, &backups, true) {
+                log(&format!("Backup failed / Copia de siguranță a eșuat: {e}"));
+            }
+        }
+    };
+    // A copy at start and at close, so there is one even if nobody presses the button.
+    auto_backup();
+
+    let app = Arc::new(App {
+        sheet: Sheet::new(database.clone()),
+        db: database,
+        backup_dir: backups,
+        photos_dir: data.join("photos"),
+        on_quit: Some(Box::new(move || {
+            auto_backup();
+            // Gives the answer to the Close button time to leave.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::process::exit(0);
+        })),
+    });
+    let server = tiny_http::Server::from_listener(listener, None).map_err(|e| Error::Other(e.to_string()))?;
+    app::serve(app, Arc::new(server));
+    log(&format!("Print registry / Registru: {url}"));
+    open_browser(&url);
+    loop {
+        std::thread::park();
+    }
+}
+
+fn main() {
+    if let Err(e) = start() {
+        show_failure(&format!("The app could not start. / Aplicația nu a putut porni.\n\n{e}"));
+        std::process::exit(1);
+    }
+}
