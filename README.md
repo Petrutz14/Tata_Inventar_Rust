@@ -12,7 +12,7 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Text nesalvat:** ce ați scris într-un formular de fotografie se păstrează dacă pagina se închide sau se blochează; la redeschiderea formularului puteți recupera textul.
 
-**Pornire:** dublu clic pe `Registru.exe`; registrul se deschide în browser. Când ați terminat, apăsați **Închide aplicația** (sus): se face o copie de siguranță. Închiderea filei din browser nu oprește aplicația; un nou dublu clic o redeschide.
+**Pornire:** dublu clic pe `Registru.exe`; registrul se deschide în browser. Când ați terminat, apăsați **Închide aplicația** (sus): cu setarea implicită se face o copie de siguranță. Închiderea filei din browser nu oprește aplicația; un nou dublu clic o redeschide.
 
 **Atenție:** un număr de print creat nu se poate șterge. Dacă l-ați creat din greșeală, marcați-l „Creat din greșeală” și scrieți motivul; numărul rămâne folosit și contează la plafon.
 
@@ -30,7 +30,7 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Ajutor:** la prima pornire apare o scurtă prezentare; butonul de ajutor o reia. Butonul cu lună/soare schimbă modul de noapte.
 
-**Datele** sunt în `data\registry.db`, lângă `Registru.exe`. Se face o copie la fiecare pornire și la **Închide aplicația** (nu și dacă opriți direct laptopul). În **Setări → Copii de siguranță** alegeți un stick USB sau un folder din cloud pentru copii. Se păstrează ultimele 30. Aplicația vă avertizează cât timp copiile sunt doar pe laptop; avertismentul poate fi amânat o zi (**Amintește mai târziu**) sau oprit (**Nu mai aminti**), iar din **Copii de siguranță** îl puteți porni din nou.
+**Datele** sunt în `data\registry.db`, lângă `Registru.exe`. În **Setări → Copii de siguranță** alegeți un stick USB sau un folder din cloud, când se face copia automată (la pornire și închidere, și din oră în oră, o dată pe zi, o dată pe săptămână sau niciodată) și câte copii se păstrează (implicit 30). O copie fără modificări o înlocuiește pe cea dinainte. Oprirea directă a laptopului nu face copie la închidere. Aplicația vă avertizează cât timp copiile sunt doar pe laptop; avertismentul poate fi amânat o zi (**Amintește mai târziu**) sau oprit (**Nu mai aminti**), iar din **Copii de siguranță** îl puteți porni din nou.
 
 **Restaurare:** în **Setări → Restaurare din copie**, alegeți copia. Registrul actual este copiat mai întâi. Printurile create după data copiei dispar, iar numerele lor pot fi date din nou.
 
@@ -50,7 +50,7 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 
 **Publishing a new version (developer):** raise `version` in `Cargo.toml`, build, then on GitHub open **Releases → Draft a new release**, create the tag `v` plus that number (for example `v1.3.0`), attach `target/release/Registru.exe` and publish. The button only works while the repository is public.
 
-**Start:** double-click `Registru.exe`; the register opens in the browser. When you are done, press **Close app** (top): a backup is made. Closing the browser tab does not stop the app; double-clicking again reopens it.
+**Start:** double-click `Registru.exe`; the register opens in the browser. When you are done, press **Close app** (top): with the default setting a backup is made. Closing the browser tab does not stop the app; double-clicking again reopens it.
 
 **Note:** a print number, once created, cannot be deleted. If you created it by mistake, mark it "Created by mistake" and write why; the number stays used and counts towards the cap.
 
@@ -68,7 +68,7 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 
 **Help:** a short tour appears on first use; the help button replays it. The moon/sun button switches night mode.
 
-**Data** is in `data\registry.db`, next to `Registru.exe`. A backup is made at every start and on **Close app** (not if the laptop is simply shut down). In **Settings → Backups**, choose a USB stick or cloud folder for backups. The latest 30 are kept. The app warns you while the copies exist only on the laptop; the warning can be put off for a day (**Show again later**) or turned off (**Don't remind**), and turned on again under **Backups**.
+**Data** is in `data\registry.db`, next to `Registru.exe`. In **Settings → Backups**, choose a USB stick or cloud folder, when the automatic backup is made (on opening and closing, also every hour, once a day, once a week, or never) and how many copies are kept (30 unless changed). A copy with no changes replaces the one before it. Simply shutting down the laptop makes no closing copy. The app warns you while the copies exist only on the laptop; the warning can be put off for a day (**Show again later**) or turned off (**Don't remind**), and turned on again under **Backups**.
 
 **Restore:** in **Settings → Restore a backup**, choose the copy. The current registry is copied first. Prints created after that copy disappear, and their numbers can be issued again.
 

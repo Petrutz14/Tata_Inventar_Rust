@@ -8,6 +8,7 @@ export const STEPS = [
   { key: 'prints', page: 'photos', target: 'list' },
   { key: 'register', page: 'register', target: 'register' },
   { key: 'backups', page: 'settings', tab: 'backups', target: 'tabs' },
+  { key: 'auto', page: 'settings', tab: 'backups', target: 'auto' },
   { key: 'tools', page: 'photos', target: 'tools' },
 ];
 

@@ -17,8 +17,8 @@ export default function Settings() {
     const result = await run(action, 'saved');
     if (result) after?.(result);
   };
-  const { initials, ap_limit, csv_separator, backup_dir, archive_dir, verify_url } = form;
-  useDirty('settings', ['initials', 'ap_limit', 'csv_separator', 'backup_dir', 'archive_dir', 'verify_url'].some((k) => String(form[k]) !== data.settings[k]));
+  const { initials, ap_limit, csv_separator, backup_dir, backup_auto, backup_keep, archive_dir, verify_url } = form;
+  useDirty('settings', ['initials', 'ap_limit', 'csv_separator', 'backup_dir', 'backup_auto', 'backup_keep', 'archive_dir', 'verify_url'].some((k) => String(form[k]) !== data.settings[k]));
 
   /** Saves only the fields of one tab, so unsaved changes on another are left alone. */
   const saveOnly = (...keys) =>
@@ -71,12 +71,27 @@ export default function Settings() {
       </div>
       </div>
       <div hidden={tab !== 'backups'}>
-        <form className="card grid" onSubmit={saveOnly('backup_dir')}>
+        <form className="card grid" onSubmit={saveOnly('backup_dir', 'backup_auto', 'backup_keep')}>
           <label className="wide">
             {t('backupDir')}
             <input value={backup_dir} onChange={set('backup_dir')} placeholder="E:\Backup" />
             <small className="muted">{t('backupHint')}</small>
           </label>
+          <div className="wide grid schedule" data-tour="auto">
+            <label>
+              {t('backupAuto')}
+              <select value={backup_auto} onChange={set('backup_auto')}>
+                {['open_close', 'hourly', 'daily', 'weekly', 'off'].map((mode) => (
+                  <option key={mode} value={mode}>{t(`auto_${mode}`)}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('backupKeep')}
+              <input type="number" min="3" max="365" required value={backup_keep} onChange={set('backup_keep')} />
+            </label>
+            <small className="muted wide">{t('backupKeepHint')}</small>
+          </div>
           <div className="actions wide">
             <button className="primary">{t('save')}</button>
             <button type="button" onClick={() => run(() => api('POST', '/backup'), 'backupDone')}>{t('backupNow')}</button>

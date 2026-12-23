@@ -4,6 +4,11 @@ import { formatDate, useApp } from './context.js';
 import { report } from './problems.js';
 import { dropAllDrafts } from './drafts.js';
 
+const sizeText = (bytes, lang) => {
+  const [value, unit] = bytes < 1e6 ? [bytes / 1e3, 'KB'] : [bytes / 1e6, 'MB'];
+  return `${value.toLocaleString(lang, { maximumFractionDigits: 1 })} ${unit}`;
+};
+
 export default function Backups() {
   const { data, run, ask, leave, resetPage, t, lang } = useApp();
   const [list, setList] = useState([]);
@@ -35,6 +40,9 @@ export default function Backups() {
       <p className="muted">
         {t('lastBackup')}: {data.backup.last ? formatDate(data.backup.last, lang) : t('never')}
       </p>
+      {data.backup.count > 0 && (
+        <p className="muted">{t('backupSpace', { count: data.backup.count, size: sizeText(data.backup.bytes, lang) })}</p>
+      )}
       {list.length > 0 && (
         <form className="actions" onSubmit={restore}>
           <label>

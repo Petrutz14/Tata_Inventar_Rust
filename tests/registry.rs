@@ -276,6 +276,76 @@ fn an_unplugged_backup_drive_falls_back_to_the_laptop() {
     assert!(r::backup(&s.db, &dir.0, true).unwrap().starts_with(&dir.0));
 }
 
+fn copies(dir: &Path) -> usize {
+    fs::read_dir(dir).map(|files| files.count()).unwrap_or(0)
+}
+
+/// Copies are named to the millisecond.
+fn wait() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
+#[test]
+fn a_copy_with_no_changes_replaces_the_one_before_and_only_the_chosen_number_is_kept() {
+    let s = setup();
+    let dir = Temp::new();
+    let first = r::backup(&s.db, &dir.0, false).unwrap();
+    wait();
+    let second = r::backup(&s.db, &dir.0, false).unwrap();
+    assert!(!first.exists() && second.exists());
+    assert_eq!(copies(&dir.0), 1);
+    r::update_settings(&s.db, &input(json!({ "backup_keep": 3 }))).unwrap();
+    for n in 0..5 {
+        wait();
+        r::update_settings(&s.db, &input(json!({ "ap_limit": n + 2 }))).unwrap();
+        r::backup(&s.db, &dir.0, false).unwrap();
+    }
+    assert_eq!(copies(&dir.0), 3);
+    assert_eq!(rule(r::update_settings(&s.db, &input(json!({ "backup_keep": 2 })))), "invalid_number");
+    assert_eq!(rule(r::update_settings(&s.db, &input(json!({ "backup_auto": "sometimes" })))), "invalid_value");
+}
+
+#[test]
+fn automatic_copies_follow_the_chosen_schedule() {
+    let s = setup();
+    let due = |mode: &str, moment| {
+        let dir = Temp::new();
+        r::update_settings(&s.db, &input(json!({ "backup_auto": mode }))).unwrap();
+        r::auto_backup(&s.db, &dir.0, moment).unwrap().is_some()
+    };
+    use r::Moment::{Close, Hour, Start};
+    assert!(due("open_close", Start) && due("open_close", Close) && !due("open_close", Hour));
+    assert!(due("hourly", Start) && due("hourly", Hour) && due("hourly", Close));
+    assert!(!due("off", Start) && !due("off", Hour) && !due("off", Close));
+    // With no copy yet, one is due; right after it, none is.
+    for mode in ["daily", "weekly"] {
+        let dir = Temp::new();
+        r::update_settings(&s.db, &input(json!({ "backup_auto": mode }))).unwrap();
+        assert!(r::auto_backup(&s.db, &dir.0, Start).unwrap().is_some());
+        assert!(r::auto_backup(&s.db, &dir.0, Close).unwrap().is_none());
+    }
+    // An old copy makes the next one due.
+    let dir = Temp::new();
+    r::update_settings(&s.db, &input(json!({ "backup_auto": "daily" }))).unwrap();
+    let copy = r::backup(&s.db, &dir.0, false).unwrap();
+    let two_days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+    fs::File::options().write(true).open(copy).unwrap().set_modified(two_days_ago).unwrap();
+    assert!(r::auto_backup(&s.db, &dir.0, Hour).unwrap().is_some());
+}
+
+#[test]
+fn restoring_keeps_how_this_computer_makes_its_copies() {
+    let s = setup();
+    let dir = Temp::new();
+    let old = r::backup(&s.db, &dir.0, false).unwrap();
+    wait();
+    r::update_settings(&s.db, &input(json!({ "backup_auto": "weekly", "backup_keep": 7 }))).unwrap();
+    let name = old.file_name().unwrap().to_str().unwrap().to_string();
+    r::restore(&s.db, &dir.0, &input(json!({ "source": "local", "name": name }))).unwrap();
+    assert_eq!(r::setting(&s.db, "backup_auto").unwrap(), "weekly");
+    assert_eq!(r::setting(&s.db, "backup_keep").unwrap(), "7");
+}
+
 fn serve(db: Connection, photos_dir: &Path) -> String {
     let db = Arc::new(Mutex::new(db));
     let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
@@ -439,7 +509,7 @@ fn backup_status_says_when_copies_are_only_on_this_computer() {
     let synced = dir.0.join("OneDrive");
     fs::create_dir(&synced).unwrap();
     let status = || r::backup_status(&s.db, &local).unwrap();
-    assert_eq!(status(), json!({ "last": null, "folderMissing": false, "onlyLocal": true }));
+    assert_eq!(status(), json!({ "last": null, "count": 0, "bytes": 0, "folderMissing": false, "onlyLocal": true }));
     r::backup(&s.db, &local, false).unwrap();
     assert!(status()["last"].is_string());
     r::update_settings(&s.db, &input(json!({ "backup_dir": synced.to_str().unwrap() }))).unwrap();

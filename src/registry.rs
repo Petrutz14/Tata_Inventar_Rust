@@ -50,6 +50,8 @@ pub fn settings(db: &Connection) -> Result<Row> {
         .collect();
     // Not stored until it is changed, so registries and backups made before it stay as they are.
     found.entry("initials").or_insert_with(|| "PA".into());
+    found.entry("backup_auto").or_insert_with(|| "open_close".into());
+    found.entry("backup_keep").or_insert_with(|| "30".into());
     Ok(found)
 }
 
@@ -82,6 +84,22 @@ pub fn update_settings(db: &Connection, input: &Input) -> Result<Value> {
             match value.as_str() {
                 Some(sep @ (";" | ",")) => set_setting(db, "csv_separator", sep)?,
                 _ => return fail("invalid_value"),
+            }
+        }
+        if let Some(value) = input.get("backup_auto") {
+            match value.as_str() {
+                Some(mode @ ("open_close" | "hourly" | "daily" | "weekly" | "off")) => {
+                    db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup_auto', ?1)", [mode])?;
+                }
+                _ => return fail("invalid_value"),
+            }
+        }
+        if let Some(value) = input.get("backup_keep") {
+            match integer(input::number(Some(value))) {
+                Some(n) if (3..=365).contains(&n) => {
+                    db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup_keep', ?1)", [n.to_string()])?;
+                }
+                _ => return fail("invalid_number"),
             }
         }
         if let Some(value) = input.get("backup_dir") {
@@ -653,13 +671,47 @@ fn backup_names(dir: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-const KEEP_BACKUPS: usize = 30;
-
 /// Returns the folder setting and whether that folder is there now.
 fn chosen_folder(db: &Connection) -> Result<(String, bool)> {
     let chosen = setting(db, "backup_dir")?;
     let present = !chosen.is_empty() && Path::new(&chosen).exists();
     Ok((chosen, present))
+}
+
+/// When the app can make a copy on its own.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Moment {
+    Start,
+    Hour,
+    Close,
+}
+
+/// Makes a copy if the chosen schedule asks for one now.
+pub fn auto_backup(db: &Connection, local: &Path, moment: Moment) -> Result<Option<PathBuf>> {
+    let due = match setting(db, "backup_auto")?.as_str() {
+        "off" => false,
+        "hourly" => true,
+        "daily" => older_than(db, local, 1),
+        "weekly" => older_than(db, local, 7),
+        _ => moment != Moment::Hour,
+    };
+    if due { backup(db, local, true).map(Some) } else { Ok(None) }
+}
+
+/// Whether the newest copy, where the next one would go, is this many days old. A folder that cannot be read counts as old.
+fn older_than(db: &Connection, local: &Path, days: u64) -> bool {
+    let newest = || -> Result<Option<std::time::SystemTime>> {
+        let (chosen, present) = chosen_folder(db)?;
+        let dir = if present { PathBuf::from(chosen) } else { local.to_path_buf() };
+        match backup_names(&dir)?.last() {
+            Some(name) => Ok(Some(fs::metadata(dir.join(name))?.modified()?)),
+            None => Ok(None),
+        }
+    };
+    match newest() {
+        Ok(Some(at)) => at.elapsed().is_ok_and(|age| age.as_secs() >= days * 24 * 60 * 60),
+        _ => true,
+    }
 }
 
 pub fn backup(db: &Connection, fallback: &Path, or_fallback: bool) -> Result<PathBuf> {
@@ -670,6 +722,7 @@ pub fn backup(db: &Connection, fallback: &Path, or_fallback: bool) -> Result<Pat
     // Unattended backups go to this laptop when the stick is unplugged, rather than not happening.
     let dir = absolute(if present { Path::new(&chosen) } else { fallback })?;
     fs::create_dir_all(&dir)?;
+    let previous = backup_names(&dir).ok().and_then(|mut names| names.pop());
     let file = dir.join(format!("registry-{}.db", Local::now().format("%Y%m%d-%H%M%S-%3f")));
     // Written under another name first, so a half-written file is never taken for a copy.
     let part = file.with_extension("db.part");
@@ -678,9 +731,18 @@ pub fn backup(db: &Connection, fallback: &Path, or_fallback: bool) -> Result<Pat
         return Err(Error::Explained("backup_failed".into(), format!("{}: {e}", file.display())));
     }
     // The copy is made; failing to clear old ones must not report it as failed.
+    // Nothing changed since the last copy: the new one replaces it, so older states are not pushed out.
+    if let Some(previous) = previous.map(|name| dir.join(name))
+        && previous != file
+        && matches!((fs::read(&previous), fs::read(&file)), (Ok(a), Ok(b)) if a == b)
+        && let Err(e) = fs::remove_file(&previous)
+    {
+        crate::app::log(&format!("Repeated backup not removed: {e}"));
+    }
+    let keep = setting(db, "backup_keep").ok().and_then(|n| n.parse().ok()).unwrap_or(30);
     match backup_names(&dir) {
         Ok(names) => {
-            for old in &names[..names.len().saturating_sub(KEEP_BACKUPS)] {
+            for old in &names[..names.len().saturating_sub(keep)] {
                 if let Err(e) = fs::remove_file(dir.join(old)) {
                     crate::app::log(&format!("Old backup not removed: {old}: {e}"));
                 }
@@ -727,7 +789,8 @@ pub fn list_backups(db: &Connection, local: &Path) -> Result<Vec<Value>> {
         for name in backup_names(&dir)? {
             let modified = fs::metadata(dir.join(&name))?.modified()?;
             let at = DateTime::<Utc>::from(modified).to_rfc3339_opts(SecondsFormat::Millis, true);
-            found.push((at, json!({ "source": source, "name": name })));
+            let bytes = fs::metadata(dir.join(&name))?.len();
+            found.push((at, json!({ "source": source, "name": name, "bytes": bytes })));
         }
     }
     found.sort_by(|a, b| b.0.cmp(&a.0));
@@ -750,6 +813,8 @@ pub fn backup_status(db: &Connection, local: &Path) -> Result<Value> {
     let same_disk = || local.exists() && !is_synced(&folder) && disk(Path::new(&folder)) == disk(local);
     Ok(json!({
         "last": list.first().map(|b| b["at"].clone()),
+        "count": list.len(),
+        "bytes": list.iter().filter_map(|b| b["bytes"].as_u64()).sum::<u64>(),
         "folderMissing": !folder.is_empty() && !present,
         "onlyLocal": !present || !list.iter().any(|b| b["source"] == "chosen") || same_disk(),
     }))
@@ -822,6 +887,10 @@ fn copy_tables(db: &Connection, before: &Row) -> Result<()> {
     set_setting(db, "next_code", &(next_code as i64).to_string())?;
     for key in ["backup_dir", "archive_dir"] {
         set_setting(db, key, str_of(before, key))?;
+    }
+    // How this computer makes its copies.
+    for key in ["backup_auto", "backup_keep"] {
+        db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, str_of(before, key)])?;
     }
     db::remove_old_settings(db)
 }

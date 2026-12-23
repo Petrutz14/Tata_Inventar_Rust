@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use registru::app::{self, App, log};
+use registru::registry::Moment;
 use registru::{Error, Result, db, registry};
 
 fn var(name: &str) -> Option<String> {
@@ -84,17 +85,22 @@ fn start() -> Result<()> {
 
     let auto_backup = {
         let (database, backups) = (database.clone(), backups.clone());
-        move || {
+        // None: no copy was due. Some(None): made. Some(message): it failed.
+        move |moment| {
             let db = database.lock().unwrap_or_else(|e| e.into_inner());
-            registry::backup(&db, &backups, true).err().map(|e| {
-                let message = format!("Backup failed / Copia de siguranță a eșuat: {e}");
-                log(&message);
-                message
-            })
+            match registry::auto_backup(&db, &backups, moment) {
+                Ok(made) => made.map(|_| None),
+                Err(e) => {
+                    let message = format!("Backup failed / Copia de siguranță a eșuat: {e}");
+                    log(&message);
+                    Some(Some(message))
+                }
+            }
         }
     };
-    // A copy at start and at close, so there is one even if nobody presses the button.
-    *app::problem() = auto_backup();
+    let on_close = auto_backup.clone();
+    // Copies made without pressing the button, as often as the settings say.
+    *app::problem() = auto_backup(Moment::Start).flatten();
 
     let app = Arc::new(App {
         db: database,
@@ -103,7 +109,7 @@ fn start() -> Result<()> {
         exe: if cfg!(windows) { std::env::current_exe().ok() } else { None },
         on_quit: Some(Box::new(move || {
             // There is no screen left to show it on.
-            if let Some(message) = auto_backup() {
+            if let Some(message) = on_close(Moment::Close).flatten() {
                 show_failure(&message);
             }
             // Gives the answer to the Close button time to leave.
@@ -119,7 +125,10 @@ fn start() -> Result<()> {
         open_browser(&url);
     }
     loop {
-        std::thread::park();
+        std::thread::sleep(std::time::Duration::from_secs(60 * 60));
+        if let Some(outcome) = auto_backup(Moment::Hour) {
+            *app::problem() = outcome;
+        }
     }
 }
 

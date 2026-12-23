@@ -140,7 +140,7 @@ export default function App() {
   };
   const quit = async () => {
     if (!(await leave())) return;
-    if (!(await ask({ message: t('quitAsk'), confirmLabel: t('quit') }))) return;
+    if (!(await ask({ message: t(['open_close', 'hourly'].includes(data.settings.backup_auto) ? 'quitAsk' : 'quitAskPlain'), confirmLabel: t('quit') }))) return;
     try {
       await api('POST', '/quit');
       setClosed(true);
