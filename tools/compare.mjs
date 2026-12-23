@@ -16,7 +16,7 @@ const here = resolve(import.meta.dirname, '..');
 const nodeApp = resolve(process.argv[2] ?? join(here, '..', 'Tata_Inventar'));
 const randomCount = Number(process.argv[3] ?? 3000);
 let seed = Number(process.argv[4] ?? 1);
-const exe = join(here, 'target', 'release', process.platform === 'win32' ? 'Registru.exe' : 'Registru');
+const exe = process.env.REGISTRU_EXE || join(here, 'target', 'release', process.platform === 'win32' ? 'Registru.exe' : 'Registru');
 
 const work = mkdtempSync(join(tmpdir(), 'registru-compare-'));
 const running = new Set();
@@ -83,6 +83,7 @@ function mask(value, server) {
   return JSON.parse(text.replace(address, '<SHEET>/'), (key, v) => {
     if (key === 'thumb_version') return v > 0 ? 1 : v;
     if (key === 'sheet_key' || (key === 'key' && typeof v === 'string' && v.length >= 32)) return '<KEY>';
+    if (key === 'initials') return undefined; // a setting only this version has
     if (key === 'canQuit') return undefined; // the program without a window always offers Close
     return v;
   });

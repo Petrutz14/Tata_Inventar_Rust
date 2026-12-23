@@ -26,7 +26,7 @@ export default function Editions({ photo }) {
   const add = async (event) => {
     event.preventDefault();
     const n = Number(choice.count);
-    const serialAt = (i) => formatSerial({ ...photo, kind, number: next(kind) + i });
+    const serialAt = (i) => formatSerial({ ...photo, initials: data.settings.initials, kind, number: next(kind) + i });
     const message =
       n === 1 ? t('confirmPrint', { serial: serialAt(0) }) : t('confirmPrints', { n, first: serialAt(0), last: serialAt(n - 1) });
     if (!(await ask({ message, confirmLabel: t('addPrint') }))) return;

@@ -20,6 +20,10 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Data și folderul:** fiecărei fotografii îi puteți pune data completă a fotografierii (anul se ia din ea). La creare, fotografia primește un folder cu `RAW`, `MASTER`, `PRINT` și `WEB`, implicit în `data\photos`; alt loc se alege în **Setări → General**. Fișierele le puneți dumneavoastră (butonul **Deschide folderul**); aplicația nu le modifică și nu le șterge. Pentru fotografiile mai vechi apăsați **Creează folderul**.
 
+**Informații din fișier:** când adăugați fotografii, data fotografierii, titlul, seria și locul se completează din ce au scris în fișier aparatul sau programul de editare. Le puteți modifica înainte de salvare. Seria se completează din cuvintele cheie doar când e clar care: `Serie|Nume`, o serie existentă sau un singur cuvânt cheie. Locul este cel scris în fișier sau, în lipsă, coordonatele GPS. La fișierele RAW, Lightroom ține de obicei titlul și cuvintele cheie într-un fișier `.xmp` separat, care nu este citit.
+
+**Inițiale:** în **Setări → General** alegeți literele din codul tipăriturii (implicit `PA`). Codurile deja create nu se schimbă.
+
 **Ediții:** la fiecare fotografie treceți tirajul ediției limitate, numărul de probe de artist și bifați dacă are și ediție deschisă. Numerotarea este una singură pe fotografie, indiferent de format. Formatul, hârtia, prețul, țara și holograma țin de fiecare print. Tirajul nu se mai schimbă după primul print numerotat.
 
 **Google Sheet (opțional):** registrul din aplicație este cel principal; foaia de calcul este o copie pe care aplicația o completează.
@@ -58,6 +62,10 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 **Several photos at once:** drop pictures on the dashed box (or click it and choose them), fill in the details and create them. RAW, TIFF, PSD and HEIC files are accepted too; if one holds no preview, the photo gets no picture. Only the thumbnail is kept, not the file. **Select several** edits or archives them together.
 
 **Date and folder:** each photo can have its full date of capture (the year comes from it). A new photo gets a folder with `RAW`, `MASTER`, `PRINT` and `WEB`, by default in `data\photos`; choose another place in **Settings → General**. You put the files there (**Open folder** button); the app never changes or deletes them. For older photos press **Create folder**.
+
+**Information from the file:** when you add photos, the date of capture, title, series and location are filled from what the camera or editing program wrote in the file. You can change them before saving. The series comes from the keywords only when it is clear which: `Series|Name`, a series you already have, or a single keyword. The location is the place written in the file, otherwise the GPS coordinates. For RAW files, Lightroom usually keeps the title and keywords in a separate `.xmp` file, which is not read.
+
+**Initials:** in **Settings → General** choose the letters in the print code (`PA` by default). Codes already made do not change.
 
 **Editions:** for each photo enter the limited edition size, the number of artist's proofs, and tick whether it also has an open edition. There is one numbering per photo, whatever the size. Size, paper, price, country and hologram belong to each print. The edition size is fixed after the first numbered print.
 

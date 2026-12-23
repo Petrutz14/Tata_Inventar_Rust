@@ -17,8 +17,8 @@ export default function Settings() {
     const result = await run(action, 'saved');
     if (result) after?.(result);
   };
-  const { ap_limit, csv_separator, backup_dir, archive_dir } = form;
-  useDirty('settings', ['ap_limit', 'csv_separator', 'backup_dir', 'archive_dir'].some((k) => String(form[k]) !== data.settings[k]));
+  const { initials, ap_limit, csv_separator, backup_dir, archive_dir } = form;
+  useDirty('settings', ['initials', 'ap_limit', 'csv_separator', 'backup_dir', 'archive_dir'].some((k) => String(form[k]) !== data.settings[k]));
 
   /** Saves only the fields of one tab, so unsaved changes on another are left alone. */
   const saveOnly = (...keys) =>
@@ -94,7 +94,12 @@ export default function Settings() {
         <SheetCard key={[data.settings.sheet_url, data.settings.sheet_auto, data.settings.verify_url].join('|')} />
       </div>
       <div hidden={tab !== 'general'}>
-        <form className="card grid" onSubmit={saveOnly('ap_limit', 'csv_separator', 'archive_dir')}>
+        <form className="card grid" onSubmit={saveOnly('initials', 'ap_limit', 'csv_separator', 'archive_dir')}>
+          <label className="wide">
+            {t('initials')}
+            <input required maxLength={6} pattern="[A-Za-z0-9]+" value={initials} onChange={set('initials')} />
+            <small className="muted">{t('initialsHint', { example: `${initials.toUpperCase()}-26-001-LE-01/25` })}</small>
+          </label>
           <label>{t('apLimit')}<input type="number" min="0" required value={ap_limit} onChange={set('ap_limit')} /></label>
           <label>
             {t('csvSeparator')}

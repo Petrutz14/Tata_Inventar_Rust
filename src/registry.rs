@@ -44,10 +44,13 @@ fn exists(db: &Connection, query: &str, params: impl rusqlite::Params) -> Result
 }
 
 pub fn settings(db: &Connection) -> Result<Row> {
-    Ok(rows(db, "SELECT key, value FROM settings", [])?
+    let mut found: Row = rows(db, "SELECT key, value FROM settings", [])?
         .into_iter()
         .map(|r| (str_of(&r, "key").to_string(), r["value"].clone()))
-        .collect())
+        .collect();
+    // Not stored until it is changed, so registries and backups made before it stay as they are.
+    found.entry("initials").or_insert_with(|| "PA".into());
+    Ok(found)
 }
 
 pub fn setting(db: &Connection, key: &str) -> Result<String> {
@@ -61,6 +64,14 @@ fn set_setting(db: &Connection, key: &str, value: &str) -> Result<()> {
 
 pub fn update_settings(db: &Connection, input: &Input) -> Result<Value> {
     transaction(db, || {
+        if let Some(value) = input.get("initials") {
+            // Goes into serials, folder names and the verification link.
+            let initials = text(Some(value)).to_ascii_uppercase();
+            if initials.is_empty() || initials.len() > 6 || !initials.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return fail("invalid_value");
+            }
+            db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('initials', ?1)", [initials])?;
+        }
         if let Some(value) = input.get("ap_limit") {
             match integer(input::number(Some(value))) {
                 Some(n) if n >= 0 => set_setting(db, "ap_limit", &n.to_string())?,
@@ -429,7 +440,8 @@ fn add_print(db: &Connection, photo_id: i64, input: &Input) -> Result<Row> {
         return fail("ap_limit_reached");
     }
 
-    let serial = serial(int_of(&photo, "year"), int_of(&photo, "code"), kind, number, le_cap, ap_count);
+    let initials = setting(db, "initials")?;
+    let serial = serial(&initials, int_of(&photo, "year"), int_of(&photo, "code"), kind, number, le_cap, ap_count);
     db.execute(
         "INSERT INTO prints (photo_id, size_id, kind, number, serial, paper) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![photo_id, size_id, kind, number, serial, text(input.get("paper"))],
@@ -440,8 +452,8 @@ fn add_print(db: &Connection, photo_id: i64, input: &Input) -> Result<Row> {
 }
 
 /// Same form as in client/src/serial.js: PA-26-014-LE-01/25, -AP-01/03, -OE-0001.
-pub fn serial(year: i64, code: i64, kind: &str, number: i64, le_cap: i64, ap_count: i64) -> String {
-    let head = format!("PA-{:02}-{code:03}-{kind}", year % 100);
+pub fn serial(initials: &str, year: i64, code: i64, kind: &str, number: i64, le_cap: i64, ap_count: i64) -> String {
+    let head = format!("{initials}-{:02}-{code:03}-{kind}", year % 100);
     let out_of = |total: i64| {
         let width = total.to_string().len().max(2);
         format!("{head}-{number:0width$}/{total:0width$}")

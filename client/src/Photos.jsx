@@ -7,6 +7,7 @@ import FolderCard from './FolderCard.jsx';
 import Editions from './Editions.jsx';
 import History from './History.jsx';
 import { isPhoto, shrink } from './images.js';
+import { readMetadata } from './metadata.js';
 import Thumbnail from './Thumbnail.jsx';
 
 const EMPTY = {
@@ -55,11 +56,13 @@ export default function Photos() {
     if (!(await select('batch'))) return;
     const mine = session.current;
     setReading((n) => n + files.length);
+    const known = [...new Set(data.photos.map((p) => p.series).filter(Boolean))];
     for (const file of files) {
       // One at a time: camera files are large.
       const photo = isPhoto(file);
       // A format with no preview is still added, just without a picture.
       const thumbnail = photo ? await shrink(file).catch(() => null) : null;
+      const found = photo ? await readMetadata(file, known) : {};
       if (session.current !== mine) return;
       setReading((n) => n - 1);
       if (!photo) {
@@ -69,6 +72,8 @@ export default function Photos() {
       const row = {
         key: ++nextKey.current, thumbnail, picture: thumbnail && `data:image/jpeg;base64,${thumbnail}`,
         title: file.name.replace(/\.[^.]+$/, ''), series: '', taken_date: '', year: '', location: '', public_space: false, le_cap: '', has_oe: false,
+        ...found,
+        ...(found.taken_date && { year: Number(found.taken_date.slice(0, 4)) }),
       };
       setDrafts((rows) => [...rows, row]);
     }
@@ -293,7 +298,7 @@ function PhotoForm({ photo, onSaved }) {
           </label>
           <label className="wide">
             {t('folder')}
-            <input value={form.folder} onChange={set('folder')} placeholder="C:\Foto\PA-001" />
+            <input value={form.folder} onChange={set('folder')} placeholder={`C:\\Foto\\${data.settings.initials}-001`} />
           </label>
           <label className="wide">{t('notes')}<textarea value={form.notes} onChange={set('notes')} /></label>
         </div>

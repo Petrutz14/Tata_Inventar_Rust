@@ -171,6 +171,23 @@ fn a_photo_can_have_a_limited_run_and_an_open_edition() {
 }
 
 #[test]
+fn the_initials_in_codes_can_be_changed_without_touching_codes_already_made() {
+    let s = setup();
+    let dir = Temp::new();
+    assert_eq!(data(&s.db)["settings"]["initials"], "PA");
+    let first = s.one();
+    for bad in ["", "  ", "ABCDEFG", "P-A", "P A", "\u{218}T", "../x"] {
+        assert_eq!(rule(r::update_settings(&s.db, &input(json!({ "initials": bad })))), "invalid_value", "{bad}");
+    }
+    r::update_settings(&s.db, &input(json!({ "initials": " pc " }))).unwrap();
+    assert_eq!(data(&s.db)["settings"]["initials"], "PC");
+    assert_eq!(s.print("A3", "LE")["serial"], "PC-26-001-LE-02/30");
+    assert!(data(&s.db)["prints"].as_array().unwrap().iter().any(|p| p["serial"] == first["serial"]));
+    let photo = folders::create(&s.db, s.photo, &dir.0).unwrap();
+    assert_eq!(photo["folder"], dir.0.join("PC-001").to_str().unwrap());
+}
+
+#[test]
 fn reprint_and_retire_never_free_or_create_a_number() {
     let s = setup_with("LE", 2);
     let first = s.one();

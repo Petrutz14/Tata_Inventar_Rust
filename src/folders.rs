@@ -31,7 +31,7 @@ pub fn create(db: &Connection, id: i64, default_root: &Path) -> Result<Row> {
         return fail("folder_missing");
     }
     // Named by the permanent code alone: the year can still change until the first print.
-    let name = format!("PA-{:03}", found.get("code").and_then(Value::as_i64).unwrap_or(0));
+    let name = format!("{}-{:03}", setting(db, "initials")?, found.get("code").and_then(Value::as_i64).unwrap_or(0));
     let path = if own.is_empty() {
         let root = if chosen.is_empty() { default_root } else { Path::new(&chosen) };
         absolute(root.join(name))?.to_string_lossy().into_owned()
