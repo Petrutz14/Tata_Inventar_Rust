@@ -66,6 +66,11 @@ aside small { display: block; opacity: .75; }
 .empty { text-align: center; padding: 2rem 1rem; }
 .for-all { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; border: 1px solid var(--line); border-radius: 10px; margin: 0 0 1rem; background: var(--surface-2); }
 .for-all label { width: 9rem; }
+.edition { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; min-width: 0; }
+.for-all .edition { width: 100%; }
+.edition legend { padding: 0; margin-bottom: .25rem; }
+.segmented, .size { display: flex; flex-wrap: wrap; align-items: end; gap: .4rem; }
+.size label { width: 11rem; }
 .batch { list-style: none; margin: 0 0 1rem; padding: 0; }
 .batch li { display: flex; align-items: flex-start; gap: .75rem; padding: .75rem 0; border-top: 1px solid var(--line); }
 .batch img, .batch .no-thumb { width: 5rem; height: 5rem; object-fit: cover; border-radius: 8px; flex: none; }

@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { AddBatch, EditBatch } from './BatchPhotos.jsx';
 import { code3, formatDay, kindsOf, thumbnailUrl, useApp, useDirty, useHistory } from './context.js';
 import DropZone from './DropZone.jsx';
+import EditionPicker, { isLimited } from './EditionPicker.jsx';
 import FolderCard from './FolderCard.jsx';
 import Editions from './Editions.jsx';
 import History from './History.jsx';
@@ -18,6 +19,7 @@ const EMPTY = {
 const FLAGS = ['public_space', 'has_oe'];
 
 const differs = (a, b) =>
+  isLimited(a) !== isLimited(b) ||
   Object.keys(EMPTY).some((k) => (FLAGS.includes(k) ? !a[k] !== !b[k] : String(a[k] ?? '') !== String(b[k] ?? '')));
 
 export default function Photos() {
@@ -357,23 +359,16 @@ function PhotoForm({ photo, onSaved }) {
           disabled={locked || Boolean(form.taken_date)}
         />
       </label>
-      <label>
-        {t('leCap')}
-        <input type="number" min="0" list="caps" value={form.le_cap} onChange={set('le_cap')} disabled={has('LE')} />
-        <datalist id="caps">
-          {data.caps.map((c) => (
-            <option key={c.id} value={c.value} />
-          ))}
-        </datalist>
-      </label>
-      <label>
-        {t('apCount')}
-        <input type="number" min="0" value={form.ap_count} onChange={set('ap_count')} disabled={has('AP')} />
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={!!form.has_oe} onChange={set('has_oe')} disabled={has('OE') && !!photo.has_oe} />
-        {t('hasOe')}
-      </label>
+      <EditionPicker
+        value={form} onChange={(edition) => setForm({ ...form, ...edition })}
+        lockedLe={has('LE')} lockedOe={has('OE') && !!photo.has_oe}
+      />
+      {(isLimited(form) || has('AP')) && (
+        <label>
+          {t('apCount')}
+          <input type="number" min="0" value={form.ap_count} onChange={set('ap_count')} disabled={has('AP')} />
+        </label>
+      )}
       {locked && <p className="muted wide">{t('lockedHint')}</p>}
       <details className="wide">
         <summary>{t('moreDetails')}</summary>

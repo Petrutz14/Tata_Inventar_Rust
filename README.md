@@ -26,7 +26,7 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Inițiale:** în **Setări → General** alegeți literele din codul tipăriturii (implicit `PA`). Codurile deja create nu se schimbă.
 
-**Ediții:** la fiecare fotografie treceți tirajul ediției limitate, numărul de probe de artist și bifați dacă are și ediție deschisă. Numerotarea este una singură pe fotografie, indiferent de format. Formatul, hârtia, prețul, țara și holograma țin de fiecare print. Tirajul nu se mai schimbă după primul print numerotat.
+**Ediții:** la fiecare fotografie alegeți tipul ediției: limitată (LE), deschisă (OE) sau ambele. La ediția limitată treceți tirajul și numărul de probe de artist. Numerotarea este una singură pe fotografie, indiferent de format. Formatul, hârtia, prețul, țara și holograma țin de fiecare print. Tirajul nu se mai schimbă după primul print numerotat.
 
 **Ajutor:** la prima pornire apare o scurtă prezentare; butonul de ajutor o reia. Butonul cu lună/soare schimbă modul de noapte.
 
@@ -64,7 +64,7 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 
 **Initials:** in **Settings → General** choose the letters in the print code (`PA` by default). Codes already made do not change.
 
-**Editions:** for each photo enter the limited edition size, the number of artist's proofs, and tick whether it also has an open edition. There is one numbering per photo, whatever the size. Size, paper, price, country and hologram belong to each print. The edition size is fixed after the first numbered print.
+**Editions:** for each photo choose the edition type: limited (LE), open (OE) or both. For a limited edition enter its size and the number of artist's proofs. There is one numbering per photo, whatever the size. Size, paper, price, country and hologram belong to each print. The edition size is fixed after the first numbered print.
 
 **Help:** a short tour appears on first use; the help button replays it. The moon/sun button switches night mode.
 

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { api } from './api.js';
+import EditionPicker, { isLimited } from './EditionPicker.jsx';
 import Icon from './Icon.jsx';
 import { code3, thumbnailUrl, useApp, useDirty } from './context.js';
 
-const NOTHING = { series: '', taken_date: '', year: '', location: '', public_space: '', le_cap: '', has_oe: '' };
+const NOTHING = { series: '', taken_date: '', year: '', location: '', public_space: '', le_cap: '', has_oe: false };
 const EDITABLE = ['title', 'series', 'taken_date', 'year', 'location', 'public_space'];
 
 const yearOf = (date) => Number(date.slice(0, 4));
@@ -19,9 +20,15 @@ const dateLimits = (row) =>
 const applyTo = (rows, all) =>
   rows.map((row) => {
     const next = all.taken_date ? withDate(row, all.taken_date) : { ...row };
-    for (const [name, value] of Object.entries(all)) {
+    const { limited, has_oe, le_cap, ...fields } = all;
+    for (const [name, value] of Object.entries(fields)) {
       if (value === '' || name === 'taken_date' || (name === 'year' && (next.locked || next.taken_date))) continue;
-      next[name] = name === 'public_space' || name === 'has_oe' ? value === 'yes' : value;
+      next[name] = name === 'public_space' ? value === 'yes' : value;
+    }
+    // Nothing chosen for all leaves each row's edition as it is.
+    if (isLimited(all) || has_oe) {
+      const size = le_cap === '' ? next.le_cap : le_cap;
+      Object.assign(next, { limited: isLimited(all), has_oe: Boolean(has_oe), le_cap: isLimited(all) ? size : '' });
     }
     return next;
   });
@@ -48,19 +55,7 @@ function Table({ rows, setRows, isNew }) {
             <option value="no">{t('no')}</option>
           </select>
         </label>
-        {isNew && (
-          <>
-            <label>{t('leCap')}<input type="number" min="0" value={all.le_cap} onChange={setForAll('le_cap')} /></label>
-            <label>
-              {t('hasOe')}
-              <select value={all.has_oe} onChange={setForAll('has_oe')}>
-                <option value="">—</option>
-                <option value="yes">{t('yes')}</option>
-                <option value="no">{t('no')}</option>
-              </select>
-            </label>
-          </>
-        )}
+        {isNew && <EditionPicker value={all} onChange={(edition) => setAll({ ...all, ...edition })} required={false} />}
         <button type="button" onClick={() => setRows(applyTo(rows, all))}>{t('apply')}</button>
       </fieldset>
       <ul className="batch">
@@ -86,13 +81,10 @@ function Table({ rows, setRows, isNew }) {
               <label>{t('series')}<input value={row.series} onChange={(e) => set(row.key, 'series', e.target.value)} /></label>
               <label>{t('location')}<input value={row.location} onChange={(e) => set(row.key, 'location', e.target.value)} /></label>
               {isNew && (
-                <>
-                  <label>{t('leCap')}<input type="number" min="0" value={row.le_cap} onChange={(e) => set(row.key, 'le_cap', e.target.value)} /></label>
-                  <label className="check">
-                    <input type="checkbox" checked={row.has_oe} onChange={(e) => set(row.key, 'has_oe', e.target.checked)} />
-                    {t('hasOe')}
-                  </label>
-                </>
+                <EditionPicker
+                  value={row}
+                  onChange={(edition) => setRows(rows.map((r) => (r.key === row.key ? { ...r, ...edition } : r)))}
+                />
               )}
               <label className="check">
                 <input type="checkbox" checked={!!row.public_space} onChange={(e) => set(row.key, 'public_space', e.target.checked)} />
@@ -129,7 +121,7 @@ export function AddBatch({ rows, setRows, skipped, reading, onDone }) {
     event.preventDefault();
     if (!(await ask({ message: t('confirmBatch', { n: rows.length }), confirmLabel: t('create') }))) return;
     setBusy(true);
-    const photos = rows.map(({ key, picture, ...fields }) => fields);
+    const photos = rows.map(({ key, picture, limited, ...fields }) => fields);
     const ok = await run(() => saveTogether('POST', photos, rows.map((r) => r.title)), 'saved');
     setBusy(false);
     if (ok) onDone();
