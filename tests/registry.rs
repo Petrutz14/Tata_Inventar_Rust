@@ -729,3 +729,40 @@ fn several_changes_are_saved_all_or_none() {
     r::update_photos(&db, &changes("Also changed")).unwrap();
     assert_ne!(state(&db), before);
 }
+
+#[test]
+fn buyer_and_location_are_optional_kept_in_history_and_exported_only_when_switched_on() {
+    let s = setup();
+    let print = s.one();
+    assert_eq!([&print["buyer"], &print["kept_at"]], ["", ""]);
+    let csv = || r::export_csv(&s.db, "en").unwrap();
+    let on = |key: &str, value: &str| r::update_settings(&s.db, &input(json!({ key: value })));
+
+    let sold = s.update(&print, json!({ "status": "sold", "buyer": " Ana Pop ", "kept_at": "Studio" })).unwrap();
+    assert_eq!([&sold["buyer"], &sold["kept_at"]], ["Ana Pop", "Studio"]);
+    assert!(s.history(&print).iter().any(|e| e["changes"].to_string().contains("kept_at")));
+    assert!(!csv().contains("Ana Pop") && !csv().contains("Where it is"));
+
+    on("use_location", "1").unwrap();
+    assert!(csv().contains("\"Where it is\"") && csv().contains("\"Studio\"") && !csv().contains("Buyer"));
+    on("use_buyer", "1").unwrap();
+    assert!(csv().contains("\"Buyer\";\"Where it is\"") && csv().contains("\"Ana Pop\";\"Studio\""));
+    assert_eq!(rule(on("use_buyer", "yes")), "invalid_value");
+
+    // Another change leaves them alone, and they can be emptied.
+    let same = s.update(&print, json!({ "country": "RO" })).unwrap();
+    assert_eq!(same["buyer"], "Ana Pop");
+    let cleared = s.update(&print, json!({ "buyer": "", "kept_at": "" })).unwrap();
+    assert_eq!([&cleared["buyer"], &cleared["kept_at"]], ["", ""]);
+}
+
+#[test]
+fn restoring_a_copy_keeps_the_optional_fields_that_are_switched_on() {
+    let s = setup();
+    let dir = Temp::new();
+    let old = r::backup(&s.db, &dir.0, false).unwrap();
+    r::update_settings(&s.db, &input(json!({ "use_buyer": "1" }))).unwrap();
+    let name = old.file_name().unwrap().to_str().unwrap();
+    r::restore(&s.db, &dir.0, &input(json!({ "source": "local", "name": name }))).unwrap();
+    assert_eq!(data(&s.db)["settings"]["use_buyer"], "1");
+}

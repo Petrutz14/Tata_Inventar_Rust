@@ -52,6 +52,8 @@ pub fn settings(db: &Connection) -> Result<Row> {
     found.entry("initials").or_insert_with(|| "PA".into());
     found.entry("backup_auto").or_insert_with(|| "open_close".into());
     found.entry("backup_keep").or_insert_with(|| "30".into());
+    found.entry("use_buyer").or_insert_with(|| "0".into());
+    found.entry("use_location").or_insert_with(|| "0".into());
     Ok(found)
 }
 
@@ -100,6 +102,17 @@ pub fn update_settings(db: &Connection, input: &Input) -> Result<Value> {
                     db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('backup_keep', ?1)", [n.to_string()])?;
                 }
                 _ => return fail("invalid_number"),
+            }
+        }
+        // The optional fields of a print. Switching one off only hides it.
+        for key in ["use_buyer", "use_location"] {
+            if let Some(value) = input.get(key) {
+                match value.as_str() {
+                    Some(on @ ("0" | "1")) => {
+                        db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, on])?;
+                    }
+                    _ => return fail("invalid_value"),
+                }
             }
         }
         if let Some(value) = input.get("backup_dir") {
@@ -524,7 +537,7 @@ pub fn update_print(db: &Connection, id: i64, input: &Input) -> Result<Row> {
         next.insert("size_id".into(), size_id.into());
         next.insert("paper".into(), kept("paper").into());
         next.insert("price".into(), price(input.get("price").or(old.get("price")))?);
-        for key in ["sold_date", "order_id", "country", "hologram", "coa_note"] {
+        for key in ["sold_date", "order_id", "country", "hologram", "coa_note", "buyer", "kept_at"] {
             next.insert(key.into(), kept(key).into());
         }
         let reason = if status == "void" { kept("void_reason") } else { String::new() };
@@ -630,7 +643,14 @@ pub fn export_csv(db: &Connection, lang: &str) -> Result<String> {
         format!("\"{}\"", s.replace('"', "\"\""))
     };
     let line = |values: &[Value]| values.iter().map(cell).collect::<Vec<_>>().join(&separator);
-    let header: Vec<Value> = CSV_HEADERS[usize::from(english)].iter().map(|h| Value::from(*h)).collect();
+    let mut header: Vec<Value> = CSV_HEADERS[usize::from(english)].iter().map(|h| Value::from(*h)).collect();
+    let mut optional = Vec::new();
+    for (switch, column, ro, en) in [("use_buyer", "buyer", "Cumpărător", "Buyer"), ("use_location", "kept_at", "Unde se află", "Where it is")] {
+        if setting(db, switch)? == "1" {
+            header.push(if english { en } else { ro }.into());
+            optional.push(column);
+        }
+    }
     let mut lines = vec![line(&header)];
     let found = rows(
         db,
@@ -644,6 +664,7 @@ pub fn export_csv(db: &Connection, lang: &str) -> Result<String> {
         values.extend(["title", "series", "size", "kind"].map(|k| r[k].clone()));
         values.push(csv_status(english, str_of(&r, "status")).into());
         values.extend(["paper", "price", "sold_date", "order_id", "country", "hologram", "coa_note", "void_reason"].map(|k| r[k].clone()));
+        values.extend(optional.iter().map(|k| r[*k].clone()));
         lines.push(line(&values));
     }
     // The BOM makes Excel read ș and ț correctly.
@@ -888,8 +909,8 @@ fn copy_tables(db: &Connection, before: &Row) -> Result<()> {
     for key in ["backup_dir", "archive_dir"] {
         set_setting(db, key, str_of(before, key))?;
     }
-    // How this computer makes its copies.
-    for key in ["backup_auto", "backup_keep"] {
+    // How this computer makes its copies, and which optional fields it shows.
+    for key in ["backup_auto", "backup_keep", "use_buyer", "use_location"] {
         db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, str_of(before, key)])?;
     }
     db::remove_old_settings(db)

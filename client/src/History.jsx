@@ -7,6 +7,7 @@ const FIELDS = {
   series: 'series', taken_date: 'takenDate', year: 'year', location: 'location', public_space: 'publicSpace', folder: 'folder', notes: 'notes',
   archived: 'archived', size_id: 'size', paper: 'paper', price: 'price', country: 'country', hologram: 'hologram',
   le_cap: 'leCap', ap_count: 'apCount', has_oe: 'hasOe', raw_file: 'rawFile', rights_notes: 'rightsNotes', site_status: 'siteStatus',
+  buyer: 'buyer', kept_at: 'keptAt',
 };
 
 export default function History({ items }) {

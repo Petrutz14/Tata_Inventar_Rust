@@ -1,4 +1,4 @@
-//! Database setup. The layout is the same as the Node version, so either app can open the other one's file.
+//! Database setup. Up to version 4 the layout is the one of the Node version; its files can be opened here.
 
 use std::path::Path;
 
@@ -161,7 +161,13 @@ const V4: &str = r#"
     ('verify_url', 'https://petrișor-art.com/verificare?cod=');
 "#;
 
-const MIGRATIONS: [&str; 4] = [V1, V2, V3, V4];
+// v5: who bought a print and where it is kept. Both are optional and switched on in Settings.
+const V5: &str = r#"
+  ALTER TABLE prints ADD COLUMN buyer TEXT NOT NULL DEFAULT '';
+  ALTER TABLE prints ADD COLUMN kept_at TEXT NOT NULL DEFAULT '';
+"#;
+
+const MIGRATIONS: [&str; 5] = [V1, V2, V3, V4, V5];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 

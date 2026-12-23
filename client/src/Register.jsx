@@ -10,6 +10,9 @@ export default function Register() {
   const [status, setStatus] = useState('');
   const [sizeId, setSizeId] = useState('');
 
+  const useBuyer = data.settings.use_buyer === '1';
+  const useLocation = data.settings.use_location === '1';
+
   const byId = (list) => new Map(list.map((x) => [x.id, x]));
   const photos = byId(data.photos);
   const sizes = byId(data.sizes);
@@ -23,7 +26,11 @@ export default function Register() {
         dirty.has(`print:${print.id}`) ||
         ((!status || print.status === status) &&
           (!sizeId || size.id === Number(sizeId)) &&
-          `${print.serial} ${photo.title} ${photo.series} ${print.order_id}`.toLowerCase().includes(q)),
+          [print.serial, photo.title, photo.series, print.order_id, useBuyer && print.buyer, useLocation && print.kept_at]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(q)),
     )
     .sort((a, b) => a.print.serial.localeCompare(b.print.serial));
 
@@ -67,13 +74,14 @@ export default function Register() {
       ) : (
         <table>
           <thead>
-            <tr><th>{t('serial')}</th><th>{t('title')}</th><th>{t('size')}</th><th>{t('status')}</th><th /></tr>
+            <tr><th>{t('serial')}</th><th>{t('title')}</th><th>{t('size')}</th>{useLocation && <th>{t('keptAt')}</th>}<th>{t('status')}</th><th /></tr>
           </thead>
           <tbody>
             {rows.map(({ print, photo, size }) => (
               <PrintRow key={print.id} print={print} columns={[
                 <button className="link" onClick={() => openPhoto(photo.id)}>{photo.title}</button>,
                 size.name,
+                ...(useLocation ? [print.kept_at] : []),
               ]} />
             ))}
           </tbody>

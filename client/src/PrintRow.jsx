@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { api } from './api.js';
-import { PaperList, useApp, useDirty, useHistory } from './context.js';
+import { PaperList, PlaceList, useApp, useDirty, useHistory } from './context.js';
 import History from './History.jsx';
 
 const today = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD, local time
 
-const EDITABLE = ['status', 'size_id', 'paper', 'price', 'sold_date', 'order_id', 'country', 'hologram', 'coa_note', 'void_reason'];
+const EDITABLE = ['status', 'size_id', 'paper', 'price', 'sold_date', 'order_id', 'country', 'hologram', 'coa_note', 'void_reason', 'buyer', 'kept_at'];
 const editable = (print) => Object.fromEntries(EDITABLE.map((k) => [k, print[k] ?? '']));
 
 export default function PrintRow({ print, columns = [] }) {
   const { data, run, ask, t } = useApp();
+  const useBuyer = data.settings.use_buyer === '1';
+  const useLocation = data.settings.use_location === '1';
   const [form, setForm] = useState(null);
   const history = useHistory(`/prints/${print.id}/history`, form !== null);
   const isDirty = form !== null && EDITABLE.some((k) => String(form[k]) !== String(print[k] ?? ''));
@@ -47,6 +49,7 @@ export default function PrintRow({ print, columns = [] }) {
       fields: [
         // The price comes first: it is what is nearly always typed. A decimal comma is fine.
         field('price', 'price', { inputMode: 'decimal', pattern: '\\s*\\d+([.,]\\d{1,2})?\\s*' }),
+        ...(useBuyer ? [field('buyer', 'buyer')] : []),
         field('order_id', 'orderId'),
         field('country', 'country'),
         field('hologram', 'hologram'),
@@ -128,6 +131,19 @@ export default function PrintRow({ print, columns = [] }) {
                 {t('orderId')}
                 <input value={form.order_id} onChange={set('order_id')} />
               </label>
+              {useBuyer && (
+                <label>
+                  {t('buyer')}
+                  <input value={form.buyer} onChange={set('buyer')} />
+                </label>
+              )}
+              {useLocation && (
+                <label>
+                  {t('keptAt')}
+                  <input list="places" value={form.kept_at} onChange={set('kept_at')} />
+                  <PlaceList />
+                </label>
+              )}
               <label className="wide">
                 {t('coaNote')}
                 <input value={form.coa_note} onChange={set('coa_note')} />

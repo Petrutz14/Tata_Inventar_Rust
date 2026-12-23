@@ -8,7 +8,7 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Treceți de la versiunea cu Node.js:** închideți aplicația veche cu **Închide aplicația**, copiați folderul `data` undeva de siguranță, apoi puneți `Registru.exe` în același folder ca vechea aplicație, lângă `data`. Registrul, copiile și folderele fotografiilor rămân valabile. Nu mutați `data` în alt loc: folderele fotografiilor sunt ținute cu adresa completă. Nu folosiți ambele versiuni în același timp.
 
-**Actualizare:** în **Setări → General**, apăsați **Caută actualizări**, apoi **Actualizează**. Se face o copie de siguranță, aplicația repornește singură, iar versiunea veche rămâne ca `Registru-previous.exe`. Manual: apăsați **Închide aplicația**, apoi înlocuiți `Registru.exe`. Nu ștergeți și nu înlocuiți niciodată `data`.
+**Actualizare:** în **Setări → General**, apăsați **Caută actualizări**, apoi **Actualizează**. Se face o copie de siguranță, aplicația repornește singură, iar versiunea veche rămâne ca `Registru-previous.exe`. De la versiunea 1.3.0, după prima deschidere versiunile mai vechi nu mai pot deschide registrul; o copie dinaintea schimbării rămâne în `data\backups`. Manual: apăsați **Închide aplicația**, apoi înlocuiți `Registru.exe`. Nu ștergeți și nu înlocuiți niciodată `data`.
 
 **Text nesalvat:** ce ați scris într-un formular de fotografie se păstrează dacă pagina se închide sau se blochează; la redeschiderea formularului puteți recupera textul.
 
@@ -28,6 +28,10 @@ Versiunea în Rust: un singur fișier, fără Node.js și fără Docker. — The
 
 **Ediții:** la fiecare fotografie alegeți tipul ediției: limitată (LE), deschisă (OE) sau ambele. La ediția limitată treceți tirajul și numărul de probe de artist. Numerotarea este una singură pe fotografie, indiferent de format. Formatul, hârtia, prețul, țara și holograma țin de fiecare print. Tirajul nu se mai schimbă după primul print numerotat.
 
+**Statistici:** fila **Statistici** arată câte printuri s-au vândut, încasările, prețul mediu și câte sunt disponibile acum, cu grafice pe ani și pe luni, fotografiile cele mai vândute și vânzările pe formate. Se numără doar printurile cu statusul „Vândut”.
+
+**Cumpărător și loc (opțional):** în **Setări → General → Câmpuri opționale** puteți porni notarea cumpărătorului și a locului unde se află fiecare print. Sunt oprite la început, nu sunt obligatorii, iar la oprire se ascund fără să se șteargă. Când sunt pornite apar și în căutare și în CSV.
+
 **Ajutor:** la prima pornire apare o scurtă prezentare; butonul de ajutor o reia. Butonul cu lună/soare schimbă modul de noapte.
 
 **Datele** sunt în `data\registry.db`, lângă `Registru.exe`. În **Setări → Copii de siguranță** alegeți un stick USB sau un folder din cloud, când se face copia automată (la pornire și închidere, și din oră în oră, o dată pe zi, o dată pe săptămână sau niciodată) și câte copii se păstrează (implicit 30). O copie fără modificări o înlocuiește pe cea dinainte. Oprirea directă a laptopului nu face copie la închidere. Aplicația vă avertizează cât timp copiile sunt doar pe laptop; avertismentul poate fi amânat o zi (**Amintește mai târziu**) sau oprit (**Nu mai aminti**), iar din **Copii de siguranță** îl puteți porni din nou.
@@ -44,7 +48,7 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 
 **Moving from the Node.js version:** close the old app with **Close app**, copy the `data` folder somewhere safe, then put `Registru.exe` in the same folder as the old app, next to `data`. The register, the backups and the photo folders keep working. Do not move `data` elsewhere: photo folders are stored with their full address. Do not run both versions at once.
 
-**Update:** in **Settings → General**, press **Check for updates**, then **Update now**. A backup is made, the app restarts by itself, and the old version is kept as `Registru-previous.exe`. By hand: press **Close app**, then replace `Registru.exe`. Never delete or replace `data`.
+**Update:** in **Settings → General**, press **Check for updates**, then **Update now**. A backup is made, the app restarts by itself, and the old version is kept as `Registru-previous.exe`. From version 1.3.0 on, older versions can no longer open the register once it has been opened; a copy made before the change stays in `data\backups`. By hand: press **Close app**, then replace `Registru.exe`. Never delete or replace `data`.
 
 **Unsaved text:** what you typed in a photo form is kept if the page is closed or crashes; open the form again to bring it back.
 
@@ -65,6 +69,10 @@ Copiile conțin doar registrul, **nu și fotografiile sau folderele lor** (nici 
 **Initials:** in **Settings → General** choose the letters in the print code (`PA` by default). Codes already made do not change.
 
 **Editions:** for each photo choose the edition type: limited (LE), open (OE) or both. For a limited edition enter its size and the number of artist's proofs. There is one numbering per photo, whatever the size. Size, paper, price, country and hologram belong to each print. The edition size is fixed after the first numbered print.
+
+**Statistics:** the **Statistics** tab shows prints sold, money earned, average price and how many are available now, with charts per year and per month, the best selling photos and sales by size. Only prints marked "Sold" are counted.
+
+**Buyer and place (optional):** in **Settings → General → Optional fields** you can switch on recording who bought a print and where each print is. Both are off at first and never required; switching one off hides it without erasing. When on, they are also searched and exported to CSV.
 
 **Help:** a short tour appears on first use; the help button replays it. The moon/sun button switches night mode.
 
@@ -110,7 +118,7 @@ There is no Docker image for this version.
 
 ## Compared with the Node.js version
 
-`node tools/compare.mjs <folder of the Node app>` runs both programs side by side, sends them the same requests (fixed cases and random ones, including bad input) and compares the replies, the database tables, the CSV files, restores, and each program opening the other's data.
+`node tools/compare.mjs <folder of the Node app>` runs both programs side by side, sends them the same requests (fixed cases and random ones, including bad input) and compares the replies, the database tables, the CSV files, restores, and each program opening the other's data. It applies to version 1.2.0; later versions add features the Node.js version does not have.
 
 Measured on one Windows 11 computer with 300 photos and 900 prints:
 

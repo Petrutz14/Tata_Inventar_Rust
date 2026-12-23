@@ -19,6 +19,13 @@ export function PaperList() {
   return createElement('datalist', { id: 'papers' }, [...papers].map((p) => createElement('option', { key: p, value: p })));
 }
 
+/** Places already typed for other prints. */
+export function PlaceList() {
+  const { data } = useApp();
+  const places = new Set(data.prints.map((p) => p.kept_at).filter(Boolean));
+  return createElement('datalist', { id: 'places' }, [...places].map((p) => createElement('option', { key: p, value: p })));
+}
+
 export const thumbnailUrl = (photo) => `/api/photos/${photo.id}/thumbnail?v=${photo.thumb_version}`;
 
 /** Marks a form as having unsaved changes, so leaving it asks first. */

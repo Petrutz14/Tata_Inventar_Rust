@@ -5,6 +5,7 @@ import Dialog from './Dialog.jsx';
 import { dictionaries } from './i18n.js';
 import Photos from './Photos.jsx';
 import Register from './Register.jsx';
+import Statistics from './Statistics.jsx';
 import Settings from './Settings.jsx';
 import Icon from './Icon.jsx';
 import { Problem } from './Problem.jsx';
@@ -13,7 +14,7 @@ import { dropOpenDrafts } from './drafts.js';
 import Tour, { STEPS } from './Tour.jsx';
 import { useReminders } from './reminders.js';
 
-const PAGES = { photos: Photos, register: Register, settings: Settings };
+const PAGES = { photos: Photos, register: Register, statistics: Statistics, settings: Settings };
 
 const savedTheme = () => document.documentElement.dataset.theme;
 

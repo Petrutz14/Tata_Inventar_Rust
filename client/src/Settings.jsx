@@ -12,13 +12,15 @@ export default function Settings() {
   const [form, setForm] = useState(data.settings);
   const set = (name) => (e) => setForm({ ...form, [name]: e.target.value });
 
+  const toggle = (name) => (e) => setForm({ ...form, [name]: e.target.checked ? '1' : '0' });
+
   const submit = (action, after) => async (event) => {
     event.preventDefault();
     const result = await run(action, 'saved');
     if (result) after?.(result);
   };
-  const { initials, ap_limit, csv_separator, backup_dir, backup_auto, backup_keep, archive_dir, verify_url } = form;
-  useDirty('settings', ['initials', 'ap_limit', 'csv_separator', 'backup_dir', 'backup_auto', 'backup_keep', 'archive_dir', 'verify_url'].some((k) => String(form[k]) !== data.settings[k]));
+  const { initials, ap_limit, csv_separator, backup_dir, backup_auto, backup_keep, archive_dir, verify_url, use_buyer, use_location } = form;
+  useDirty('settings', ['initials', 'ap_limit', 'csv_separator', 'backup_dir', 'backup_auto', 'backup_keep', 'archive_dir', 'verify_url', 'use_buyer', 'use_location'].some((k) => String(form[k]) !== data.settings[k]));
 
   /** Saves only the fields of one tab, so unsaved changes on another are left alone. */
   const saveOnly = (...keys) =>
@@ -105,7 +107,7 @@ export default function Settings() {
         <Backups />
       </div>
       <div hidden={tab !== 'general'}>
-        <form className="card grid" onSubmit={saveOnly('initials', 'ap_limit', 'csv_separator', 'archive_dir', 'verify_url')}>
+        <form className="card grid" onSubmit={saveOnly('initials', 'ap_limit', 'csv_separator', 'archive_dir', 'verify_url', 'use_buyer', 'use_location')}>
           <label className="wide">
             {t('initials')}
             <input required maxLength={6} pattern="[A-Za-z0-9]+" value={initials} onChange={set('initials')} />
@@ -128,6 +130,12 @@ export default function Settings() {
             {t('verifyUrl')}
             <input value={verify_url} onChange={set('verify_url')} />
           </label>
+          <fieldset className="wide options">
+            <legend>{t('optionalFields')}</legend>
+            <label className="check"><input type="checkbox" checked={use_buyer === '1'} onChange={toggle('use_buyer')} />{t('useBuyer')}</label>
+            <label className="check"><input type="checkbox" checked={use_location === '1'} onChange={toggle('use_location')} />{t('useLocation')}</label>
+            <small className="muted">{t('optionalHint')}</small>
+          </fieldset>
           <div className="actions wide">
             <button className="primary">{t('save')}</button>
           </div>
